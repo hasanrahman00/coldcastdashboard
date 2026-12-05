@@ -1,7 +1,7 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useApp } from '../store/AppStore.jsx'
 import { useToast } from '../store/ToastProvider.jsx'
-import { api, getSavedKey, setSavedKey } from '../lib/api.js'
+import { copyText, autoCopyNewKey } from '../pages/ApiKey.jsx'
 import { waLink } from '../lib/whatsapp.js'
 import Modal from './Modal.jsx'
 import {
@@ -43,34 +43,34 @@ function Step({ n, state, emoji, title, last, children }) {
 // Auto-opens (from Dashboard) until the extension in THIS browser is connected;
 // re-openable anytime from the account menu → "Setup guide".
 export default function Onboarding({ open, onClose, nav }) {
-  const { localExt } = useApp()
+  const { localExt, apiKeys, freshKey, createKey } = useApp()
   const toast = useToast()
-  const [key, setKey] = useState(getSavedKey())
+  const [creating, setCreating] = useState(false)
+  // Keys are shown once: the guide can copy only a key created in this page view.
+  const key = freshKey ? freshKey.key : ''
+  const hasKey = !!key || (apiKeys || []).length > 0
 
-  // Pull the real key once the modal opens (mirrors the API-key page).
-  useEffect(() => {
-    if (!open || key) return
-    let alive = true
-    api.me()
-      .then((d) => { if (alive && d?.key) { setKey(d.key); setSavedKey(d.key) } })
-      .catch(() => {})
-    return () => { alive = false }
-  }, [open, key])
+  const makeKey = async () => {
+    setCreating(true)
+    try {
+      const d = await createKey('Chrome extension')
+      if (d && d.key) autoCopyNewKey(d.key, toast)
+    } catch (e) {
+      toast(e.message || 'Could not create a key', 'err')
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const installed = !!localExt.installed
   const connected = !!localExt.connected
 
   // Which step is the user on? Drives the accent highlight. Steps we can't
   // detect (platform login, enrichment) inherit "done" once connected.
-  const activeId = !key ? 'account' : !installed ? 'install' : !connected ? 'connect' : 'done'
+  const activeId = !hasKey ? 'account' : !installed ? 'install' : !connected ? 'connect' : 'done'
   const st = (id, done) => (done ? 'done' : activeId === id ? 'active' : 'todo')
 
-  const copyKey = () => {
-    if (!key) return toast('Key not loaded yet — open the API key tab', 'err')
-    navigator.clipboard?.writeText(key)
-      .then(() => toast('API key copied', 'ok'))
-      .catch(() => toast('Copy failed — select it and copy manually', 'err'))
-  }
+  const copyKey = () => copyText(key, toast)
 
   const go = (route) => { onClose(); nav(route) }
 
@@ -88,14 +88,29 @@ export default function Onboarding({ open, onClose, nav }) {
 
         <ol className="onb-steps">
           {/* 1 — Account & API key */}
-          <Step n={1} state={st('account', !!key)} emoji="🔑" title="Your account & API key">
+          <Step n={1} state={st('account', hasKey)} emoji="🔑" title="Create your API key">
             <p>
-              You’re signed in, so your key is ready. This one key is your login <em>and</em> your
-              extension connector — keep it private.
+              The extension connects to your account with an API key. Create one and copy it — it’s
+              shown only once, so keep it handy for step 4 (and keep it private).
             </p>
             <div className="onb-key">
-              <code className="onb-key-val">{key || 'Loading your key…'}</code>
-              <button className="btn btn-p" onClick={copyKey} disabled={!key}>Copy</button>
+              {key ? (
+                <>
+                  <code className="onb-key-val">{key}</code>
+                  <button className="btn btn-p" onClick={copyKey}>Copy</button>
+                </>
+              ) : (
+                <>
+                  <code className="onb-key-val">
+                    {(apiKeys || []).length
+                      ? `You have ${apiKeys.length} key${apiKeys.length === 1 ? '' : 's'} — create a new one to copy it here.`
+                      : 'No API key yet'}
+                  </code>
+                  <button className="btn btn-p" onClick={makeKey} disabled={creating}>
+                    {creating ? 'Creating…' : 'Create key'}
+                  </button>
+                </>
+              )}
             </div>
             <p className="onb-muted">
               Want to upgrade to a paid plan? There’s no automated checkout —{' '}
@@ -142,7 +157,7 @@ export default function Onboarding({ open, onClose, nav }) {
               <button className="btn btn-g" onClick={copyKey} disabled={!key}>
                 <IconKeyOutline /> Copy key again
               </button>
-              <button className="btn btn-g" onClick={() => go('api')}>Open API key page</button>
+              <button className="btn btn-g" onClick={() => go('api')}>Manage API keys</button>
             </div>
             {connected
               ? <p className="onb-ok">✓ Connected — jobs will run in this browser.</p>

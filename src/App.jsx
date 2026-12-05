@@ -1,16 +1,19 @@
 import { useState, useEffect, useCallback } from 'react'
-import { api, AuthError, getToken, setToken, setSavedKey, clearAuth, getCachedMe, setCachedMe } from './lib/api.js'
+import { api, AuthError, getToken, setToken, clearAuth, getCachedMe, setCachedMe } from './lib/api.js'
 import { ToastProvider } from './store/ToastProvider.jsx'
 import { AppProvider } from './store/AppStore.jsx'
 import Login from './pages/Login.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import Admin from './pages/Admin.jsx'
-import Trial from './pages/Trial.jsx'
+import AuthAction from './pages/AuthAction.jsx'
 import { Crisp } from 'crisp-sdk-web'
 
 // Crisp live chat — same website ID (shared inbox) as the marketing site. This is a
 // PUBLIC client key (it ships in every Crisp embed), so it's safe in the bundle.
 const CRISP_WEBSITE_ID = '71962233-1845-425d-b872-a0d6ec4c4658'
+
+// Public sign-in screens (see pages/Login.jsx).
+const AUTH_ROUTES = ['login', 'signup', 'forgot', 'verify-email']
 
 // Boot splash while we validate a stored token.
 function BootSplash() {
@@ -28,15 +31,18 @@ export default function App() {
 
   // Top-level route check: #/admin is a SEPARATE app (own X-Admin-Password gate),
   // independent of user login — so it's handled before the login flow and exempt
-  // from the logged-out → /#/login redirect below.
+  // from the logged-out → /#/login redirect below. #/auth-action is where the links
+  // in our verify / reset emails land (works signed in or out).
   const [hashRoute, setHashRoute] = useState(() => window.location.hash.replace(/^#\/?/, ''))
   useEffect(() => {
     const onHash = () => setHashRoute(window.location.hash.replace(/^#\/?/, ''))
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  const isAdmin = hashRoute === 'admin'
-  const isTrial = hashRoute === 'trial' // public self-serve trial (#trial or #/trial)
+  const [routeName, routeQuery = ''] = hashRoute.split('?')
+  const isAdmin = routeName === 'admin'
+  const isAuthAction = routeName === 'auth-action'
+  const isAuthScreen = AUTH_ROUTES.includes(routeName)
 
   // Live chat (Crisp) — load the chatbox once, colored to the dashboard's indigo accent.
   useEffect(() => {
@@ -48,7 +54,8 @@ export default function App() {
   useEffect(() => {
     if (!me?.user) return
     try {
-      if (me.user.username) Crisp.user.setNickname(me.user.username)
+      const nick = me.user.name || me.user.username
+      if (nick) Crisp.user.setNickname(nick)
       if (me.user.email) Crisp.user.setEmail(me.user.email)
     } catch {}
   }, [me])
@@ -90,10 +97,9 @@ export default function App() {
       .finally(() => setBooted(true))
   }, [])
 
-  // Called by <Login> on a successful POST /api/auth/login.
-  const handleLogin = useCallback((resp, key) => {
+  // Called by <Login> / <AuthAction> with Core's POST /api/auth/session answer.
+  const handleLogin = useCallback((resp) => {
     setToken(resp.token)
-    setSavedKey(key) // remember the key they signed in with → API tab can show it
     const meObj = {
       user: resp.user,
       expiresAt: resp.expiresAt,
@@ -115,19 +121,25 @@ export default function App() {
 
   // Logged out (and done booting) → force the login URL no matter what path was
   // requested. So /#/salesnav, /#/anything, or a bare URL all land on /#/login
-  // when there's no valid session.
+  // when there's no valid session. The marketing site's "free trial" link (#trial)
+  // now means "create an account". Signed in → the sign-in screens bounce to the app.
   useEffect(() => {
-    if (booted && !me && !isAdmin && !isTrial && !window.location.hash.startsWith('#/login')) {
+    if (!booted || isAdmin || isAuthAction) return
+    if (routeName === 'trial') {
+      window.location.hash = me ? '#/salesnav' : '#/signup'
+    } else if (!me && !isAuthScreen) {
       window.location.hash = '#/login'
+    } else if (me && isAuthScreen) {
+      window.location.hash = '#/salesnav'
     }
-  }, [booted, me, isAdmin, isTrial])
+  }, [booted, me, isAdmin, isAuthAction, isAuthScreen, routeName])
 
   return (
     <ToastProvider>
       {isAdmin ? (
         <Admin />
-      ) : isTrial ? (
-        <Trial />
+      ) : isAuthAction ? (
+        <AuthAction query={routeQuery} onLogin={handleLogin} />
       ) : !booted ? (
         <BootSplash />
       ) : me ? (
@@ -135,7 +147,7 @@ export default function App() {
           <Dashboard onLogout={handleLogout} />
         </AppProvider>
       ) : (
-        <Login onLogin={handleLogin} />
+        <Login onLogin={handleLogin} route={routeName} />
       )}
     </ToastProvider>
   )

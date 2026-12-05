@@ -7,6 +7,8 @@
 //  for those the token rides in a ?token= query param (the server accepts both).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { signOutFirebase } from './firebase.js'
+
 const BASE = (import.meta.env.VITE_SALESNAV_SCRAPER_URL || '').replace(/\/$/, '')
 // Coldcast Core owns auth + billing + admin (shared by every product). The
 // dashboard calls Core directly for those; product calls (jobs/profiles) stay on
@@ -71,14 +73,12 @@ export const SCRAPER_HOSTS = {
   lisearch: hostOf(LISEARCH_BASE),
 }
 
-// ── token + key storage (same localStorage keys the old dashboard used) ──────
+// ── session storage (same localStorage keys the old dashboard used) ──────────
 const TOKEN_KEY = 'vk_token'
-const KEY_KEY = 'vk_key'
 const ME_KEY = 'vk_me'
+const LEGACY_KEY_KEY = 'vk_key' // the old access key — no longer used; removed on sign-out
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || ''
 export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t || '')
-export const getSavedKey = () => localStorage.getItem(KEY_KEY) || ''
-export const setSavedKey = (k) => localStorage.setItem(KEY_KEY, k || '')
 
 // Cache the last-known session so a refresh — or a transient backend hiccup —
 // doesn't bounce a logged-in user to login. secondsLeft is recomputed from the
@@ -98,8 +98,10 @@ export const getCachedMe = () => {
 
 export const clearAuth = () => {
   localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(KEY_KEY)
+  localStorage.removeItem(LEGACY_KEY_KEY)
   localStorage.removeItem(ME_KEY)
+  // End the Firebase session too, so the next visit starts at the sign-in screen.
+  signOutFirebase()
   // Also drop the admin session (in-memory + sessionStorage) so the NEXT user in this tab
   // can't inherit a previous admin's access. 'cc_admin_pw' matches Admin.jsx's PW_KEY.
   setAdminPassword('')
@@ -124,6 +126,15 @@ async function request(path, opts = {}) {
   return res
 }
 
+// Error carrying the server's machine-readable `code` (e.g. EMAIL_NOT_VERIFIED) + status.
+function httpError(res, data) {
+  const err = new Error((data && data.error) || `Request failed (${res.status})`)
+  err.status = res.status
+  err.code = (data && data.code) || ''
+  err.data = data
+  return err
+}
+
 // Parse JSON + surface { error } as a thrown Error so callers can try/catch.
 async function asJson(path, opts) {
   const res = await request(path, opts)
@@ -133,7 +144,21 @@ async function asJson(path, opts) {
   } catch {
     /* empty / non-JSON body */
   }
-  if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`)
+  if (!res.ok) throw httpError(res, data)
+  return data
+}
+
+// Unauthenticated Core call (sign-in screens): no Bearer header, and a 401 is just an
+// error for the form to show — not a reason to log anybody out.
+async function publicPost(path, body) {
+  const res = await fetch(CORE_BASE + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  })
+  let data = null
+  try { data = await res.json() } catch { /* empty */ }
+  if (!res.ok) throw httpError(res, data)
   return data
 }
 
@@ -151,9 +176,14 @@ export const api = {
   base: BASE,
 
   // ── auth (Core owns identity — these go to CORE_BASE) ────────────────────
-  login: (key) => postJson('/api/auth/login', { key }, { base: CORE_BASE }),
+  // Firebase ID token → Core session { token, user, isNew }. Errors carry .code:
+  // EMAIL_NOT_VERIFIED, EMAIL_IN_USE, SIGNUP_DISABLED, TOO_MANY_SIGNUPS, ACCOUNT_DISABLED…
+  session: (idToken) => publicPost('/api/auth/session', { idToken }),
+  // (Re)send the verify-your-email message. 503 EMAIL_UNAVAILABLE → use Firebase's own.
+  sendVerification: (idToken) => publicPost('/api/auth/email/verification', { idToken }),
+  // Always { ok:true } for a valid address (never reveals whether an account exists).
+  passwordReset: (email) => publicPost('/api/auth/password/reset', { email }),
   me: () => asJson('/api/auth/me', { base: CORE_BASE }),
-  saveKey: (key) => postJson('/api/auth/key', { key }, { base: CORE_BASE }),
   // logout is fire-and-forget (keepalive) so it survives the redirect.
   logout: () => {
     const token = getToken()
@@ -172,9 +202,12 @@ export const api = {
   // ── config ─────────────────────────────────────────────────────────────
   uiConfig: () => asJson('/api/ui-config'),
 
-  // ── public self-serve 1-day trial (no auth) ─────────────────────────────
-  // → { ok, username, key, expiresAt, trialDays }
-  trial: (payload) => postJson('/api/trial', payload, { base: CORE_BASE }),
+  // ── extension API keys (Core) ───────────────────────────────────────────
+  // → { keys: [{ id, name, hint, keyHash, createdAt, lastUsedAt }], max }
+  listKeys: () => asJson('/api/keys', { base: CORE_BASE }),
+  // → { key: 'cc_…' (shown once), apiKey: {…} }
+  createKey: (name) => postJson('/api/keys', { name }, { base: CORE_BASE }),
+  revokeKey: (id) => del(`/api/keys/${encodeURIComponent(id)}`, { base: CORE_BASE }),
 
   // ── jobs ───────────────────────────────────────────────────────────────
   createJob: (payload) => postJson('/api/jobs', payload),
@@ -405,7 +438,6 @@ const adminPost = (path, body) =>
 export const admin = {
   setPassword: setAdminPassword,
   listUsers: () => adminReq('/api/auth/users'),
-  register: (payload) => adminPost('/api/auth/register', payload), // → { user, key }
   setDisabled: (id, disabled) => adminPost(`/api/auth/users/${encodeURIComponent(id)}/disable`, { disabled }),
   setCredits: (id, credits) => adminPost(`/api/auth/users/${encodeURIComponent(id)}/credits`, { credits }),
   // ADD prepaid scrape credits (the $3 / 10,000 pack grant). `add` increments the balance.
