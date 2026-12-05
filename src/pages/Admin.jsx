@@ -8,7 +8,7 @@ const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('en-US', { month: 'sh
 
 function statusOf(u) {
   if (u.disabled) return { label: 'Disabled', color: '#e11d48' }
-  // Pre-Firebase access-key account: kept for the record, can no longer sign in.
+  // Pre-switch access-key account: kept for the record, can no longer sign in.
   if (u.legacy) return { label: 'Legacy', color: '#64748b' }
   if (u.expired) return { label: 'Expired', color: '#b45309' }
   return { label: 'Active', color: '#047857' }
@@ -23,10 +23,11 @@ function daysLeft(u) {
   return d === 1 ? '1 day' : `${d} days`
 }
 
-function providerLabel(p) {
-  if (p === 'google.com') return 'Google'
-  if (p === 'password') return 'Email'
-  return p || '—'
+// How the account can sign in: Google, Email (password), or both.
+function signInLabel(u) {
+  const m = Array.isArray(u.signInMethods) ? u.signInMethods : []
+  const names = m.map((x) => (x === 'google' ? 'Google' : x === 'password' ? 'Email' : x))
+  return names.length ? names.join(' + ') : '—'
 }
 
 // ── password gate ────────────────────────────────────────────────────────────
@@ -251,7 +252,7 @@ export default function Admin() {
                             {u.name && <div className="adm-sub">{u.username}</div>}
                           </td>
                           <td className="adm-emailcell">{u.email || <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
-                          <td>{u.legacy ? <span style={{ color: 'var(--text-faint)' }}>Access key</span> : providerLabel(u.authProvider)}</td>
+                          <td>{u.legacy ? <span style={{ color: 'var(--text-faint)' }}>Access key</span> : signInLabel(u)}</td>
                           <td>{fmtDate(u.createdAt)}</td>
                           <td>
                             <button className="adm-limit" onClick={() => grantScrape(u)} title="Click to ADD prepaid scrape credits (10,000 = one $3 pack)">

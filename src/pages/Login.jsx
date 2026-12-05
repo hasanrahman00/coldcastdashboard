@@ -1,21 +1,19 @@
 import { useState, useEffect, useRef } from 'react'
 import { IconLogo, IconAtSign, IconUser, IconMailCheck } from '../lib/icons.jsx'
-import {
-  firebaseConfigured, preloadFirebase, signInWithGoogle, signInWithEmail, signUpWithEmail,
-  currentUser, reloadUser, signOutFirebase, authErrorMessage,
-} from '../lib/firebase.js'
-import { exchangeSession, sendVerificationEmail, requestPasswordReset } from '../lib/authFlow.js'
+import { googleConfigured, preloadFirebase, googleIdToken, googleErrorMessage } from '../lib/firebase.js'
+import { api, getPendingSignup, setPendingSignup, clearPendingSignup } from '../lib/api.js'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Sign-in screens (public). One component, four hash routes:
 //    #/login          Google or email + password
 //    #/signup         create an account (also #trial / #/trial from the marketing site)
 //    #/forgot         send a password-reset link
-//    #/verify-email   "check your inbox" for email/password accounts not yet verified
+//    #/verify-email   "check your inbox" for an email sign-up not yet verified
 //
-//  Firebase authenticates; Core turns the Firebase ID token into the dashboard
-//  session (onLogin receives Core's { token, user, isNew }). Core creates the
-//  account — with its free credits — the first time a VERIFIED identity signs in.
+//  Email + password goes straight to Core (it stores the password and sends our
+//  emails through Resend). Google runs the Firebase popup and hands Core the ID
+//  token. Either way onLogin receives Core's { token, user, isNew }. An email
+//  account — with its free credits — exists only once the address is verified.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const go = (route) => { window.location.hash = '#/' + route }
@@ -80,41 +78,37 @@ function PasswordField({ value, onChange, autoComplete, placeholder, autoFocus }
   )
 }
 
-// What the session exchange's failure means for the screen.
-function useFinish(onLogin, setError) {
-  return async (opts) => {
-    try {
-      const resp = await exchangeSession(opts)
-      onLogin(resp)
-      return true
-    } catch (e) {
-      if (e.code === 'EMAIL_NOT_VERIFIED') { go('verify-email'); return false }
-      setError(e.message || authErrorMessage(e))
-      return false
-    }
-  }
-}
+// The server's message is already written for people; fall back to a generic one.
+const say = (e, fallback = 'Something went wrong — please try again.') => (e && e.message) || fallback
 
 // ── Sign in / Sign up ───────────────────────────────────────────────────────
 function SignInOrUp({ mode, onLogin }) {
   const signup = mode === 'signup'
+  const withGoogle = googleConfigured()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState('') // '' | 'google' | 'email'
   const [error, setError] = useState('')
-  const finish = useFinish(onLogin, setError)
+  const [hint, setHint] = useState('')
 
-  useEffect(() => { setError('') }, [mode])
+  useEffect(() => { setError(''); setHint('') }, [mode])
 
   const google = async () => {
     setError('')
+    setHint('')
     setBusy('google')
     try {
-      await signInWithGoogle()
-      await finish()
+      let idToken
+      try {
+        idToken = await googleIdToken()
+      } catch (e) {
+        setError(googleErrorMessage(e))
+        return
+      }
+      onLogin(await api.google(idToken))
     } catch (e) {
-      setError(authErrorMessage(e))
+      setError(say(e))
     } finally {
       setBusy('')
     }
@@ -123,23 +117,32 @@ function SignInOrUp({ mode, onLogin }) {
   const submit = async (e) => {
     e.preventDefault()
     setError('')
+    setHint('')
     const em = email.trim()
     if (!em) return setError('Enter your email address.')
+    if (signup && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return setError('Please enter a valid email address.')
     if (!password) return setError('Enter your password.')
     if (signup && password.length < 8) return setError('Use at least 8 characters for your password.')
     setBusy('email')
     try {
       if (signup) {
-        await signUpWithEmail(em, password, name.trim())
-        try { await sendVerificationEmail() } catch { /* the inbox screen has "Resend" */ }
+        const r = await api.signup({ name: name.trim(), email: em, password })
+        setPendingSignup(r)
         go('verify-email')
         return
       }
-      const user = await signInWithEmail(em, password)
-      if (!user.emailVerified) { go('verify-email'); return }
-      await finish()
+      onLogin(await api.login(em, password))
     } catch (e2) {
-      setError(authErrorMessage(e2))
+      if (e2.code === 'EMAIL_NOT_VERIFIED' && e2.data && e2.data.pollToken) {
+        setPendingSignup(e2.data)
+        go('verify-email')
+        return
+      }
+      setError(say(e2))
+      if (e2.code === 'INVALID_CREDENTIALS' && withGoogle) {
+        setHint('Signed up with Google? Use "Continue with Google" above. No password yet? Use "Forgot password?" to set one.')
+      }
+      if (e2.code === 'EMAIL_IN_USE') setHint('Forgot your password? You can reset it from the sign-in page.')
     } finally {
       setBusy('')
     }
@@ -152,12 +155,15 @@ function SignInOrUp({ mode, onLogin }) {
         sub={signup ? 'Free credits to start · no card needed' : 'Sign in to your dashboard'}
       />
 
-      <button type="button" className="btn auth-google" onClick={google} disabled={!!busy}>
-        {busy === 'google' ? <span className="spin" style={{ width: 15, height: 15 }} /> : <GoogleMark />}
-        {signup ? 'Sign up with Google' : 'Continue with Google'}
-      </button>
-
-      <div className="auth-divider"><span>or</span></div>
+      {withGoogle && (
+        <>
+          <button type="button" className="btn auth-google" onClick={google} disabled={!!busy}>
+            {busy === 'google' ? <span className="spin" style={{ width: 15, height: 15 }} /> : <GoogleMark />}
+            {signup ? 'Sign up with Google' : 'Continue with Google'}
+          </button>
+          <div className="auth-divider"><span>or</span></div>
+        </>
+      )}
 
       <form onSubmit={submit} noValidate>
         {signup && (
@@ -165,7 +171,7 @@ function SignInOrUp({ mode, onLogin }) {
             <label htmlFor="auth-name">Name</label>
             <div className="login-field">
               <IconUser />
-              <input id="auth-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" autoComplete="name" />
+              <input id="auth-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" autoComplete="name" maxLength={120} />
             </div>
           </>
         )}
@@ -173,7 +179,7 @@ function SignInOrUp({ mode, onLogin }) {
         <label htmlFor="auth-email" style={signup ? { marginTop: 14 } : undefined}>Email</label>
         <div className="login-field">
           <IconAtSign />
-          <input id="auth-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email" autoFocus={!signup} />
+          <input id="auth-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete={signup ? 'email' : 'username'} autoFocus={!signup} maxLength={200} />
         </div>
 
         <div className="auth-label-row">
@@ -188,6 +194,7 @@ function SignInOrUp({ mode, onLogin }) {
         />
 
         <Msg>{error}</Msg>
+        {hint && <p className="auth-fine" style={{ marginTop: 8 }}>{hint}</p>}
 
         <button type="submit" className="btn btn-p login-btn" disabled={!!busy}>
           {busy === 'email' && <Spinner />}
@@ -221,10 +228,10 @@ function Forgot() {
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return setError('Please enter a valid email address.')
     setBusy(true)
     try {
-      await requestPasswordReset(em)
+      await api.passwordReset(em)
       setSentTo(em)
     } catch (e2) {
-      setError(e2.message || authErrorMessage(e2))
+      setError(say(e2))
     } finally {
       setBusy(false)
     }
@@ -260,50 +267,62 @@ function Forgot() {
 }
 
 // ── Check your inbox ────────────────────────────────────────────────────────
-// Polls Firebase while the tab is visible, so clicking the link (in another tab
-// or on the phone) signs this tab in automatically.
+// Asks Core every few seconds (while the tab is visible, and whenever it regains
+// focus) whether the link was clicked — in this browser, another tab, or on a phone.
+// Once it was, this tab is signed in too.
 const POLL_MS = 4000
-const POLL_FOR_MS = 20 * 60 * 1000
+const POLL_FOR_MS = 30 * 60 * 1000
 
 function VerifyEmail({ onLogin }) {
-  const [email, setEmail] = useState('')
+  const [pending] = useState(() => getPendingSignup())
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
+  const [expired, setExpired] = useState(false)
   const [busy, setBusy] = useState('') // '' | 'check' | 'resend'
   const [cooldown, setCooldown] = useState(0)
   const doneRef = useRef(false)
-  const finish = useFinish(onLogin, setError)
+  const inFlight = useRef(false)
 
-  // Who is waiting? No Firebase user here → back to sign in.
-  useEffect(() => {
-    let alive = true
-    currentUser()
-      .then((u) => {
-        if (!alive) return
-        if (!u) return go('login')
-        setEmail(u.email || '')
-        if (u.emailVerified) { doneRef.current = true; finish({ force: true }) }
-      })
-      .catch((e) => alive && setError(authErrorMessage(e)))
-    return () => { alive = false }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!pending) go('login') }, [pending])
 
-  // Background check for the verification click.
+  // → true once signed in
+  const poll = async () => {
+    if (!pending || doneRef.current || inFlight.current) return false
+    inFlight.current = true
+    try {
+      const r = await api.signupStatus(pending.pollToken)
+      if (r && r.verified && r.token) {
+        doneRef.current = true
+        clearPendingSignup()
+        onLogin(r)
+        return true
+      }
+      if (r && r.expired) setExpired(true)
+      return false
+    } catch (e) {
+      if (e.code === 'ACCOUNT_DISABLED') { doneRef.current = true; setError(say(e)) }
+      return false
+    } finally {
+      inFlight.current = false
+    }
+  }
+
   useEffect(() => {
+    if (!pending) return
     const started = Date.now()
-    const t = setInterval(async () => {
-      if (doneRef.current || document.hidden) return
+    const t = setInterval(() => {
+      if (document.hidden) return
       if (Date.now() - started > POLL_FOR_MS) return clearInterval(t)
-      try {
-        const u = await reloadUser()
-        if (u && u.emailVerified && !doneRef.current) {
-          doneRef.current = true
-          const ok = await finish({ force: true })
-          if (!ok) doneRef.current = false
-        }
-      } catch { /* transient — next tick retries */ }
+      poll()
     }, POLL_MS)
-    return () => clearInterval(t)
+    const onFocus = () => { if (!document.hidden) poll() }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onFocus)
+    }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -317,16 +336,9 @@ function VerifyEmail({ onLogin }) {
     setNote('')
     setBusy('check')
     try {
-      const u = await reloadUser()
-      if (!u) return go('login')
-      if (!u.emailVerified) {
+      if (!(await poll()) && !doneRef.current) {
         setNote("We haven't seen the click yet — open the email and use the button inside, then try again.")
-        return
       }
-      doneRef.current = true
-      if (!(await finish({ force: true }))) doneRef.current = false
-    } catch (e) {
-      setError(authErrorMessage(e))
     } finally {
       setBusy('')
     }
@@ -337,21 +349,35 @@ function VerifyEmail({ onLogin }) {
     setNote('')
     setBusy('resend')
     try {
-      const r = await sendVerificationEmail()
-      if (r && r.alreadyVerified) return check()
+      const r = await api.resendVerification(pending.pollToken)
+      if (r && r.alreadyVerified) { await poll(); return }
       setNote('Sent! Check your inbox (and the spam folder).')
-      setCooldown(60)
+      setCooldown(30)
     } catch (e) {
+      if (e.code === 'SIGNUP_EXPIRED') setExpired(true)
       if (e.data && e.data.retryAfterSec) setCooldown(e.data.retryAfterSec)
-      setError(e.message || authErrorMessage(e))
+      setError(say(e))
     } finally {
       setBusy('')
     }
   }
 
-  const useDifferent = async () => {
-    await signOutFirebase()
+  const useDifferent = () => {
+    clearPendingSignup()
     go('signup')
+  }
+
+  if (!pending) return null
+
+  if (expired) {
+    return (
+      <>
+        <Brand title="Sign-up expired" sub="That verification link is no longer valid." />
+        <p className="auth-fine" style={{ marginTop: 0 }}>Verification links last 24 hours. Sign up again and we'll send a fresh one.</p>
+        <button type="button" className="btn btn-p login-btn" onClick={useDifferent}>Sign up again</button>
+        <p className="login-foot">Already verified? <a href="#/login" className="auth-link">Sign in</a></p>
+      </>
+    )
   }
 
   return (
@@ -361,12 +387,12 @@ function VerifyEmail({ onLogin }) {
         <h1>Check your inbox</h1>
         <p>
           We sent a verification link to<br />
-          <b className="auth-email-b">{email || '…'}</b>
+          <b className="auth-email-b">{pending.email || 'your email'}</b>
         </p>
       </div>
 
       <p className="auth-fine" style={{ marginTop: 0 }}>
-        Click the link in that email to activate your account. This page continues automatically once you have.
+        Click the link in that email to activate your account. This page continues automatically once you have — even if you open the link on your phone.
       </p>
 
       <Msg>{error}</Msg>
@@ -395,12 +421,7 @@ export default function Login({ onLogin, route = 'login' }) {
   return (
     <div className="login-wrap">
       <div className="login-card auth-card">
-        {!firebaseConfigured() ? (
-          <>
-            <Brand title="Coldcast" sub="Sign in to your dashboard" />
-            <Msg>Sign-in isn't configured for this site yet (missing VITE_FIREBASE_* settings).</Msg>
-          </>
-        ) : mode === 'forgot' ? (
+        {mode === 'forgot' ? (
           <Forgot />
         ) : mode === 'verify-email' ? (
           <VerifyEmail onLogin={onLogin} />

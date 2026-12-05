@@ -97,7 +97,7 @@ export default function App() {
       .finally(() => setBooted(true))
   }, [])
 
-  // Called by <Login> / <AuthAction> with Core's POST /api/auth/session answer.
+  // Called by <Login> / <AuthAction> with a Core sign-in answer ({ token, user, isNew }).
   const handleLogin = useCallback((resp) => {
     setToken(resp.token)
     const meObj = {

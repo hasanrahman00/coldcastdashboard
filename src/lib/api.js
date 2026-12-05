@@ -7,8 +7,6 @@
 //  for those the token rides in a ?token= query param (the server accepts both).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { signOutFirebase } from './firebase.js'
-
 const BASE = (import.meta.env.VITE_SALESNAV_SCRAPER_URL || '').replace(/\/$/, '')
 // Coldcast Core owns auth + billing + admin (shared by every product). The
 // dashboard calls Core directly for those; product calls (jobs/profiles) stay on
@@ -100,12 +98,26 @@ export const clearAuth = () => {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(LEGACY_KEY_KEY)
   localStorage.removeItem(ME_KEY)
-  // End the Firebase session too, so the next visit starts at the sign-in screen.
-  signOutFirebase()
   // Also drop the admin session (in-memory + sessionStorage) so the NEXT user in this tab
   // can't inherit a previous admin's access. 'cc_admin_pw' matches Admin.jsx's PW_KEY.
   setAdminPassword('')
   try { sessionStorage.removeItem('cc_admin_pw') } catch { /* ignore */ }
+}
+
+// An email sign-up waiting for its verification click: { email, pollToken }. Kept per
+// tab (sessionStorage) so a refresh of the "check your inbox" screen keeps waiting.
+const PENDING_KEY = 'cc_pending_signup'
+export const getPendingSignup = () => {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null')
+    return p && p.pollToken ? p : null
+  } catch { return null }
+}
+export const setPendingSignup = (p) => {
+  try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ email: p.email || '', pollToken: p.pollToken })) } catch { /* ignore */ }
+}
+export const clearPendingSignup = () => {
+  try { sessionStorage.removeItem(PENDING_KEY) } catch { /* ignore */ }
 }
 
 // Thrown on HTTP 401 so the app can force a logout from one place.
@@ -151,11 +163,16 @@ async function asJson(path, opts) {
 // Unauthenticated Core call (sign-in screens): no Bearer header, and a 401 is just an
 // error for the form to show — not a reason to log anybody out.
 async function publicPost(path, body) {
-  const res = await fetch(CORE_BASE + path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  })
+  let res
+  try {
+    res = await fetch(CORE_BASE + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    })
+  } catch {
+    throw Object.assign(new Error('Network error — check your connection and try again.'), { code: 'NETWORK' })
+  }
   let data = null
   try { data = await res.json() } catch { /* empty */ }
   if (!res.ok) throw httpError(res, data)
@@ -176,13 +193,25 @@ export const api = {
   base: BASE,
 
   // ── auth (Core owns identity — these go to CORE_BASE) ────────────────────
-  // Firebase ID token → Core session { token, user, isNew }. Errors carry .code:
-  // EMAIL_NOT_VERIFIED, EMAIL_IN_USE, SIGNUP_DISABLED, TOO_MANY_SIGNUPS, ACCOUNT_DISABLED…
-  session: (idToken) => publicPost('/api/auth/session', { idToken }),
-  // (Re)send the verify-your-email message. 503 EMAIL_UNAVAILABLE → use Firebase's own.
-  sendVerification: (idToken) => publicPost('/api/auth/email/verification', { idToken }),
+  // Every sign-in answers Core's session { token, user, isNew }. Errors carry .code
+  // (INVALID_CREDENTIALS, EMAIL_NOT_VERIFIED, EMAIL_IN_USE, TOO_MANY_ATTEMPTS, …).
+  //
+  // Email + password (Core stores the password; Resend sends the emails):
+  // → { verifyPending, email, pollToken } — no account until the emailed link is clicked.
+  signup: ({ name, email, password }) => publicPost('/api/auth/signup', { name, email, password }),
+  // "Check your inbox" screen: { verified:false } until the link is clicked, then the session.
+  signupStatus: (pollToken) => publicPost('/api/auth/signup/status', { pollToken }),
+  resendVerification: (pollToken) => publicPost('/api/auth/email/verification', { pollToken }),
+  // The link in the verify email → creates the account → session.
+  verifyEmail: (token) => publicPost('/api/auth/email/verify', { token }),
+  // 403 EMAIL_NOT_VERIFIED carries { email, pollToken } for the inbox screen.
+  login: (email, password) => publicPost('/api/auth/login', { email, password }),
   // Always { ok:true } for a valid address (never reveals whether an account exists).
   passwordReset: (email) => publicPost('/api/auth/password/reset', { email }),
+  checkReset: (token) => publicPost('/api/auth/password/reset/check', { token }),
+  confirmReset: (token, password) => publicPost('/api/auth/password/reset/confirm', { token, password }),
+  // Google: Firebase ID token from the popup → session.
+  google: (idToken) => publicPost('/api/auth/google', { idToken }),
   me: () => asJson('/api/auth/me', { base: CORE_BASE }),
   // logout is fire-and-forget (keepalive) so it survives the redirect.
   logout: () => {

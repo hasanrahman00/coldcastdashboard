@@ -1,18 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { IconLogo } from '../lib/icons.jsx'
-import {
-  applyVerifyCode, checkResetCode, confirmReset, signInWithEmail,
-  currentUser, reloadUser, authErrorMessage,
-} from '../lib/firebase.js'
-import { exchangeSession } from '../lib/authFlow.js'
+import { api, getPendingSignup, clearPendingSignup } from '../lib/api.js'
 
 // ─────────────────────────────────────────────────────────────────────────────
-//  #/auth-action?mode=…&oobCode=… — where the links in our emails land.
-//    verifyEmail   → confirm the address; if this browser is the one that signed
-//                    up, continue straight into the dashboard
-//    resetPassword → choose a new password, then sign in with it
-//  Core builds these links from Firebase's one-time codes (see Core's
-//  services/firebase.js), so users never leave app.coldcast.io.
+//  #/auth-action?mode=…&token=… — where the links in our emails land.
+//    verifyEmail   → Core creates the account (free credits) and signs this
+//                    browser in, straight into the dashboard
+//    resetPassword → choose a new password; saving it signs in (and signs out
+//                    every other session)
+//  Core sends these links itself (Resend), so users never leave app.coldcast.io.
 // ─────────────────────────────────────────────────────────────────────────────
 
 function Spinner({ light = true }) {
@@ -34,66 +30,37 @@ function Shell({ title, sub, children }) {
   )
 }
 
-function VerifyEmailAction({ oobCode, onLogin }) {
-  const [state, setState] = useState('working') // working | verified | error
+function VerifyEmailAction({ token, onLogin }) {
   const [error, setError] = useState('')
-  const ran = useRef(false) // StrictMode runs effects twice; a code works only once
+  const ran = useRef(false) // StrictMode runs effects twice; a link works only once
 
   useEffect(() => {
     if (ran.current) return
     ran.current = true
-    ;(async () => {
-      let applied = false
-      try {
-        await applyVerifyCode(oobCode)
-        applied = true
-      } catch (e) {
-        // Clicked twice? If this browser's user is already verified, that's fine.
-        const u = await reloadUser().catch(() => null)
-        if (!(u && u.emailVerified)) {
-          setError(authErrorMessage(e))
-          setState('error')
-          return
-        }
-      }
-      // Same browser that signed up → straight into the dashboard.
-      const user = await currentUser().catch(() => null)
-      if (user) {
-        if (applied) await reloadUser().catch(() => {})
-        try {
-          onLogin(await exchangeSession({ force: true }))
-          return
-        } catch (e) {
-          if (e.code !== 'EMAIL_NOT_VERIFIED') {
-            setError(e.message || authErrorMessage(e))
-            setState('error')
-            return
-          }
-        }
-      }
-      setState('verified')
-    })()
-  }, [oobCode, onLogin])
+    api.verifyEmail(token)
+      .then((resp) => {
+        const p = getPendingSignup()
+        if (p && resp.user && p.email === resp.user.email) clearPendingSignup()
+        onLogin(resp)
+      })
+      .catch((e) => setError((e && e.message) || 'This link could not be used.'))
+  }, [token, onLogin])
 
-  if (state === 'working') {
+  if (!error) {
     return <Shell title="Verifying…" sub="Confirming your email address"><div className="auth-center"><Spinner light={false} /></div></Shell>
-  }
-  if (state === 'verified') {
-    return (
-      <Shell title="Email verified" sub="Your account is ready — sign in to continue.">
-        <a href="#/login" className="btn btn-p login-btn">Sign in</a>
-      </Shell>
-    )
   }
   return (
     <Shell title="Link problem" sub={error}>
-      <p className="auth-fine" style={{ marginTop: 0 }}>Sign in with your email and password — you'll be able to send a fresh verification link from there.</p>
-      <a href="#/login" className="btn btn-p login-btn">Back to sign in</a>
+      <p className="auth-fine" style={{ marginTop: 0 }}>
+        Already verified? Just sign in. Otherwise sign in with your email and password to get a fresh verification link.
+      </p>
+      <a href="#/login" className="btn btn-p login-btn">Sign in</a>
+      <p className="login-foot">No account yet? <a href="#/signup" className="auth-link">Sign up</a></p>
     </Shell>
   )
 }
 
-function ResetPasswordAction({ oobCode, onLogin }) {
+function ResetPasswordAction({ token, onLogin }) {
   const [state, setState] = useState('checking') // checking | form | error
   const [email, setEmail] = useState('')
   const [pw, setPw] = useState('')
@@ -103,11 +70,11 @@ function ResetPasswordAction({ oobCode, onLogin }) {
 
   useEffect(() => {
     let alive = true
-    checkResetCode(oobCode)
-      .then((em) => { if (alive) { setEmail(em); setState('form') } })
-      .catch((e) => { if (alive) { setError(authErrorMessage(e)); setState('error') } })
+    api.checkReset(token)
+      .then((r) => { if (alive) { setEmail(r.email || ''); setState('form') } })
+      .catch((e) => { if (alive) { setError((e && e.message) || 'This link could not be used.'); setState('error') } })
     return () => { alive = false }
-  }, [oobCode])
+  }, [token])
 
   const submit = async (e) => {
     e.preventDefault()
@@ -116,18 +83,11 @@ function ResetPasswordAction({ oobCode, onLogin }) {
     if (pw !== pw2) return setError("The two passwords don't match.")
     setBusy(true)
     try {
-      await confirmReset(oobCode, pw)
+      onLogin(await api.confirmReset(token, pw))
     } catch (e2) {
       setBusy(false)
-      return setError(authErrorMessage(e2))
-    }
-    // Password changed — sign straight in with it.
-    try {
-      const user = await signInWithEmail(email, pw)
-      if (!user.emailVerified) { window.location.hash = '#/verify-email'; return }
-      onLogin(await exchangeSession({ force: true }))
-    } catch {
-      window.location.hash = '#/login'
+      if (e2.code === 'INVALID_LINK') { setError(e2.message); setState('error'); return }
+      setError((e2 && e2.message) || 'Could not save the password — please try again.')
     }
   }
 
@@ -145,6 +105,7 @@ function ResetPasswordAction({ oobCode, onLogin }) {
   return (
     <Shell title="Choose a new password" sub={<>for <b>{email}</b></>}>
       <form onSubmit={submit} noValidate>
+        <input type="email" value={email} readOnly hidden autoComplete="username" />
         <label htmlFor="auth-pw">New password</label>
         <div className="login-field">
           <input id="auth-pw" className="auth-noicon" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} placeholder="At least 8 characters" autoComplete="new-password" />
@@ -154,6 +115,7 @@ function ResetPasswordAction({ oobCode, onLogin }) {
           <input id="auth-pw2" className="auth-noicon" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="Type it again" autoComplete="new-password" />
         </div>
         {error && <div className="auth-err" role="alert">{error}</div>}
+        <p className="auth-fine" style={{ marginTop: 8 }}>Saving signs you in here and signs you out everywhere else.</p>
         <button type="submit" className="btn btn-p login-btn" disabled={busy}>
           {busy && <Spinner />}
           {busy ? 'Saving…' : 'Save password & sign in'}
@@ -166,10 +128,10 @@ function ResetPasswordAction({ oobCode, onLogin }) {
 export default function AuthAction({ query, onLogin }) {
   const params = new URLSearchParams(query || '')
   const mode = params.get('mode')
-  const oobCode = params.get('oobCode') || ''
+  const token = params.get('token') || ''
 
-  if (oobCode && mode === 'verifyEmail') return <VerifyEmailAction oobCode={oobCode} onLogin={onLogin} />
-  if (oobCode && mode === 'resetPassword') return <ResetPasswordAction oobCode={oobCode} onLogin={onLogin} />
+  if (token && mode === 'verifyEmail') return <VerifyEmailAction token={token} onLogin={onLogin} />
+  if (token && mode === 'resetPassword') return <ResetPasswordAction token={token} onLogin={onLogin} />
   return (
     <Shell title="Link not recognised" sub="This link is incomplete or no longer supported.">
       <a href="#/login" className="btn btn-p login-btn">Go to sign in</a>
