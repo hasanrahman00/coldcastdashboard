@@ -70,7 +70,7 @@ export default function Billing() {
         <div className="bsc-main">
           <span className="bsc-tag">Pay as you go</span>
           <div className="bsc-price"><b>$3</b><em>/ 10,000 credits</em></div>
-          <p>1 credit ≈ 1 scraped row (some scrapers cost a little more per row). Credits never expire and are shared across <b>every</b> scraper (Sales Nav, Apollo, ZoomInfo, LinkedIn & more). Enrichment included; verified emails via the waterfall.</p>
+          <p>1 credit ≈ 1 scraped row (some scrapers cost a little more per row). Credits never expire and are shared across <b>every</b> scraper (Sales Nav, LinkedIn search, LinkedIn URL enrichment & more). Enrichment included; verified emails via the waterfall.</p>
         </div>
         <ul className="bsc-feats">
           <li><IcCheck /> 10,000 credits for $3</li>

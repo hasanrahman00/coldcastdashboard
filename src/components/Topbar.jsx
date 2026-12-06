@@ -19,7 +19,7 @@ const PAGE_NAMES = {
   home: 'Dashboard', set: 'Settings', setup: 'Setup', api: 'API keys', ext: 'Extension',
   services: 'Done-for-you', billing: 'Billing',
   salesnav: 'Sales Navigator', company: 'Sales Nav Accounts',
-  zoominfo: 'ZoomInfo', lisearch: 'LinkedIn Search', post: 'Post Engagers',
+  lisearch: 'LinkedIn Search', post: 'Post Engagers',
   linkedin: 'LinkedIn URL Enrich', waterfall: 'Waterfall Enrich', verify: 'Email Verify',
   domain: 'AI SDR · Domain',
   sndeal: 'Sales Nav Deal', prospectteam: 'Hire Prospect Team', coldinfra: 'Cold Infrastructure',

@@ -11,7 +11,7 @@ import {
   IconWarn,
 } from '../../lib/icons.jsx'
 
-// LinkedIn URL Enricher job card — same visual language as the Apollo / Sales Nav
+// LinkedIn URL Enricher job card — same visual language as the Sales Nav
 // cards (reuses the .jc* CSS), fully props-driven (its own server owns the data).
 // The enricher creates jobs by CSV upload, streams done/total, and supports a
 // graceful Stop (+ Resume for a crash-interrupted job); "enriched" = rows with a

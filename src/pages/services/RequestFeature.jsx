@@ -74,7 +74,7 @@ export default function RequestFeature() {
         </div>
         <div className="fg">
           <label>Product / area</label>
-          <input type="text" value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Sales Nav, Apollo, dashboard…" />
+          <input type="text" value={product} onChange={(e) => setProduct(e.target.value)} placeholder="Sales Nav, LinkedIn search, dashboard…" />
         </div>
       </div>
       <div className="fg">

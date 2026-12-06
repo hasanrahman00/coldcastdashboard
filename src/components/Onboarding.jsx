@@ -142,7 +142,7 @@ export default function Onboarding({ open, onClose, nav }) {
           <Step n={3} state={st('login', connected)} emoji="🌐" title="Log in to the platform you’ll scrape">
             <p>
               In <b>this same browser</b>, open and sign in to whatever you’ll scrape —{' '}
-              <IconGlobe /> Sales Navigator, Apollo, or ZoomInfo. The extension scrapes through your own
+              <IconGlobe /> LinkedIn or Sales Navigator. The extension scrapes through your own
               logged-in session, so the tab has to be signed in and ready.
             </p>
           </Step>

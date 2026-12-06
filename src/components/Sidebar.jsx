@@ -12,8 +12,6 @@ const PRIMARY = [
 const SCRAPERS = [
   { key: 'salesnav', route: 'salesnav', label: 'Sales Navigator' },
   { key: 'company', route: 'company', label: 'Sales Nav Accounts' },
-  { key: 'apollofree', route: 'apollofree', label: 'Apollo' },
-  { key: 'zoominfo', route: 'zoominfo', label: 'ZoomInfo' },
   { key: 'lisearch', route: 'lisearch', label: 'LinkedIn Search' },
   { key: 'post', route: 'post', label: 'Post Engagers' },
 ]
@@ -36,7 +34,7 @@ const FOOTER = [
 ]
 
 export default function Sidebar({ route, nav }) {
-  const { me, jobs, companyJobs, apolloFreeJobs, zoominfoJobs, lisearchJobs, postJobs, enricherJobs, domainJobs } = useApp()
+  const { me, jobs, companyJobs, lisearchJobs, postJobs, enricherJobs, domainJobs } = useApp()
   const username = me?.user?.name || me?.user?.email || me?.user?.username || 'Account'
   // secondsLeft === null → time-expiry disabled (pay-as-you-go); show just the plan, no countdown.
   const noExpiry = me?.secondsLeft == null
@@ -52,8 +50,7 @@ export default function Sidebar({ route, nav }) {
 
   const counts = {
     salesnav: (jobs || []).length, company: (companyJobs || []).length,
-    apollofree: (apolloFreeJobs || []).length,
-    zoominfo: (zoominfoJobs || []).length, lisearch: (lisearchJobs || []).length, post: (postJobs || []).length,
+    lisearch: (lisearchJobs || []).length, post: (postJobs || []).length,
     linkedin: (enricherJobs || []).length, domain: (domainJobs || []).length,
   }
 

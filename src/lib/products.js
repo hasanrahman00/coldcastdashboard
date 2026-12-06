@@ -1,7 +1,6 @@
 import {
   IconGlobe,
   IconLayers,
-  IconFeather,
   IconSearchPlus,
   IconMailCheck,
   IconAtSign,
@@ -55,30 +54,6 @@ export const PRODUCTS = [
     title: 'Sales Navigator Account Scraper',
     short: 'Company & account lists from your Sales Navigator searches.',
     body: 'Export company & account lists straight from your LinkedIn Sales Navigator account searches — company names, domains, size, industry, and firmographics — with the same one-click flow as the lead scrapers.',
-  },
-  {
-    id: 'apollofree',
-    label: 'Scrape Apollo Leads',   // big page header + tools card
-    navLabel: 'Apollo',              // sidebar tab
-    soon: false,
-    icon: IconFeather,
-    emoji: '🚀',
-    image: '/apollo-icon.png',   // Apollo.io logo
-    title: 'Scrape Apollo Leads',
-    short: 'Apollo people-search → CSV, run in your own connected browser.',
-    body: 'Export Apollo people searches into a clean CSV — names, titles, emails, and firmographics — scraped straight from your own connected browser via the Coldcast extension (your IP + session), with the same one-click flow as the Sales Nav scraper.',
-  },
-  {
-    id: 'zoominfo',
-    label: 'Scrape ZoomInfo Leads',   // big page header + tools card
-    navLabel: 'Scrape ZoomInfo',       // sidebar tab
-    soon: false,
-    icon: IconSearchPlus,
-    emoji: '🔎',
-    image: '/zoominfo-icon-v2.png',   // ZoomInfo logo (public/); falls back to emoji
-    title: 'Scrape ZoomInfo Leads',
-    short: 'Pull contacts & accounts from ZoomInfo into clean CSVs.',
-    body: 'Pull contacts and accounts from ZoomInfo into clean, enriched CSVs — direct dials, work emails, and company data — without manual exports or seat limits.',
   },
   {
     id: 'lisearch',
