@@ -1,7 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
-import { IconLogo, IconAtSign, IconUser, IconMailCheck } from '../lib/icons.jsx'
+import { IconAtSign, IconUser, IconMailCheck } from '../lib/icons.jsx'
 import { googleConfigured, preloadFirebase, googleIdToken, googleErrorMessage } from '../lib/firebase.js'
 import { api, getPendingSignup, setPendingSignup, clearPendingSignup } from '../lib/api.js'
+import {
+  AuthLayout, AuthHeader, AuthMsg, Collapse, Field, PasswordField, Spinner,
+  IcArrow, IcBack, IcKey, IcCheck, IcClock,
+} from '../components/AuthUI.jsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Sign-in screens (public). One component, four hash routes:
@@ -14,22 +18,12 @@ import { api, getPendingSignup, setPendingSignup, clearPendingSignup } from '../
 //  emails through Resend). Google runs the Firebase popup and hands Core the ID
 //  token. Either way onLogin receives Core's { token, user, isNew }. An email
 //  account — with its free credits — exists only once the address is verified.
+//
+//  #/login and #/signup are the same form: switching between them keeps what was
+//  typed and animates the sign-up-only fields in and out.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const go = (route) => { window.location.hash = '#/' + route }
-
-function Spinner() {
-  return <span className="spin" style={{ width: 15, height: 15, borderColor: 'rgba(255,255,255,.6)', borderTopColor: 'transparent' }} />
-}
-
-function IconLock({ className }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-      <rect x="4" y="11" width="16" height="10" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </svg>
-  )
-}
 
 // Google "G" mark, as Google's sign-in branding guidelines specify.
 function GoogleMark() {
@@ -43,40 +37,7 @@ function GoogleMark() {
   )
 }
 
-function Brand({ title, sub }) {
-  return (
-    <div className="login-brand">
-      <span className="login-logo"><IconLogo /></span>
-      <h1>{title}</h1>
-      {sub && <p>{sub}</p>}
-    </div>
-  )
-}
-
-function Msg({ kind = 'err', children }) {
-  if (!children) return null
-  return <div className={kind === 'ok' ? 'auth-ok' : 'auth-err'} role={kind === 'ok' ? 'status' : 'alert'}>{children}</div>
-}
-
-function PasswordField({ value, onChange, autoComplete, placeholder, autoFocus }) {
-  const [show, setShow] = useState(false)
-  return (
-    <div className="login-field auth-pw">
-      <IconLock />
-      <input
-        type={show ? 'text' : 'password'}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        autoFocus={autoFocus}
-      />
-      <button type="button" className="auth-pw-toggle" onClick={() => setShow((v) => !v)} tabIndex={-1}>
-        {show ? 'Hide' : 'Show'}
-      </button>
-    </div>
-  )
-}
+const validEmail = (em) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)
 
 // The server's message is already written for people; fall back to a generic one.
 const say = (e, fallback = 'Something went wrong — please try again.') => (e && e.message) || fallback
@@ -120,7 +81,7 @@ function SignInOrUp({ mode, onLogin }) {
     setHint('')
     const em = email.trim()
     if (!em) return setError('Enter your email address.')
-    if (signup && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return setError('Please enter a valid email address.')
+    if (signup && !validEmail(em)) return setError('Please enter a valid email address.')
     if (!password) return setError('Enter your password.')
     if (signup && password.length < 8) return setError('Use at least 8 characters for your password.')
     setBusy('email')
@@ -148,68 +109,76 @@ function SignInOrUp({ mode, onLogin }) {
     }
   }
 
+  const longEnough = password.length >= 8
+
   return (
     <>
-      <Brand
-        title={signup ? 'Create your account' : 'Coldcast'}
-        sub={signup ? 'Free credits to start · no card needed' : 'Sign in to your dashboard'}
+      <div className={'au-tabs' + (signup ? ' right' : '')} role="tablist" aria-label="Sign in or create an account">
+        <a href="#/login" role="tab" aria-selected={!signup} className={signup ? '' : 'on'}>Sign in</a>
+        <a href="#/signup" role="tab" aria-selected={signup} className={signup ? 'on' : ''}>Sign up</a>
+        <span className="au-tabs-pill" aria-hidden="true" />
+      </div>
+
+      <AuthHeader
+        swap={mode}
+        title={signup ? 'Create your account' : 'Welcome back'}
+        sub={signup ? 'Free credits to start — no card needed.' : 'Sign in to your Coldcast dashboard.'}
       />
 
       {withGoogle && (
         <>
-          <button type="button" className="btn auth-google" onClick={google} disabled={!!busy}>
-            {busy === 'google' ? <span className="spin" style={{ width: 15, height: 15 }} /> : <GoogleMark />}
-            {signup ? 'Sign up with Google' : 'Continue with Google'}
+          <button type="button" className="au-btn au-btn-g" onClick={google} disabled={!!busy}>
+            {busy === 'google' ? <Spinner /> : <GoogleMark />}
+            Continue with Google
           </button>
-          <div className="auth-divider"><span>or</span></div>
+          <div className="au-or"><span>or with email</span></div>
         </>
       )}
 
       <form onSubmit={submit} noValidate>
-        {signup && (
-          <>
-            <label htmlFor="auth-name">Name</label>
-            <div className="login-field">
-              <IconUser />
-              <input id="auth-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name (optional)" autoComplete="name" maxLength={120} />
-            </div>
-          </>
-        )}
+        <Collapse open={signup}>
+          <Field id="auth-name" label={<>Name <span className="au-opt">optional</span></>} icon={<IconUser />}>
+            <input id="auth-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name" maxLength={120} />
+          </Field>
+        </Collapse>
 
-        <label htmlFor="auth-email" style={signup ? { marginTop: 14 } : undefined}>Email</label>
-        <div className="login-field">
-          <IconAtSign />
+        <Field id="auth-email" label="Email" icon={<IconAtSign />}>
           <input id="auth-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete={signup ? 'email' : 'username'} autoFocus={!signup} maxLength={200} />
-        </div>
+        </Field>
 
-        <div className="auth-label-row">
-          <label>Password</label>
-          {!signup && <a href="#/forgot" className="auth-link-sm">Forgot password?</a>}
-        </div>
         <PasswordField
+          id="auth-password"
+          label="Password"
+          aside={<a href="#/forgot" className={'au-link au-link-sm au-fade' + (signup ? '' : ' in')} tabIndex={signup ? -1 : undefined} aria-hidden={signup}>Forgot password?</a>}
           value={password}
           onChange={setPassword}
           autoComplete={signup ? 'new-password' : 'current-password'}
-          placeholder={signup ? 'At least 8 characters' : 'Your password'}
+          placeholder={signup ? 'Create a password' : 'Your password'}
+          after={(
+            <Collapse open={signup}>
+              <div className={'au-req' + (longEnough ? ' ok' : '')}>
+                <i>{longEnough && <IcCheck />}</i>
+                At least 8 characters
+              </div>
+            </Collapse>
+          )}
         />
 
-        <Msg>{error}</Msg>
-        {hint && <p className="auth-fine" style={{ marginTop: 8 }}>{hint}</p>}
+        <AuthMsg>{error}</AuthMsg>
+        {hint && <p className="au-hint">{hint}</p>}
 
-        <button type="submit" className="btn btn-p login-btn" disabled={!!busy}>
+        <button type="submit" className="au-btn au-btn-p" disabled={!!busy}>
           {busy === 'email' && <Spinner />}
-          {busy === 'email' ? (signup ? 'Creating account…' : 'Signing in…') : (signup ? 'Create account' : 'Sign in')}
+          <span className="au-swap" key={mode + busy}>
+            {busy === 'email' ? (signup ? 'Creating account…' : 'Signing in…') : (signup ? 'Create account' : 'Sign in')}
+          </span>
+          {busy !== 'email' && <IcArrow />}
         </button>
       </form>
 
-      <p className="login-foot">
-        {signup
-          ? <>Already have an account? <a href="#/login" className="auth-link">Sign in</a></>
-          : <>New to Coldcast? <a href="#/signup" className="auth-link">Create an account</a></>}
-      </p>
-      {signup && (
-        <p className="auth-fine">We'll email you a link to confirm your address. Your free credits are added once it's verified.</p>
-      )}
+      <Collapse open={signup}>
+        <p className="au-fine">We'll email you a link to confirm your address. Your free credits are added once it's verified.</p>
+      </Collapse>
     </>
   )
 }
@@ -225,7 +194,7 @@ function Forgot() {
     e.preventDefault()
     setError('')
     const em = email.trim()
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return setError('Please enter a valid email address.')
+    if (!validEmail(em)) return setError('Please enter a valid email address.')
     setBusy(true)
     try {
       await api.passwordReset(em)
@@ -237,32 +206,34 @@ function Forgot() {
     }
   }
 
+  if (sentTo) {
+    return (
+      <div className="au-step" key="sent">
+        <AuthHeader icon={<IcCheck />} tone="ok" title="Check your email" sub={<>If an account exists for <b className="au-strong">{sentTo}</b>, a reset link is on its way.</>} />
+        <p className="au-note">The link expires in 1 hour. Nothing yet? Check your spam folder, or try again in a minute.</p>
+        <a href="#/login" className="au-btn au-btn-p">Back to sign in <IcArrow /></a>
+        <p className="au-foot">Wrong address? <button type="button" className="au-link" onClick={() => setSentTo('')}>Try another email</button></p>
+      </div>
+    )
+  }
+
   return (
-    <>
-      <Brand title="Reset your password" sub="We'll email you a link to choose a new one" />
-      {sentTo ? (
-        <>
-          <Msg kind="ok">
-            If an account exists for <b>{sentTo}</b>, a reset link is on its way. It expires in 1 hour — check your spam folder if it doesn't arrive.
-          </Msg>
-          <a href="#/login" className="btn btn-p login-btn">Back to sign in</a>
-        </>
-      ) : (
-        <form onSubmit={submit} noValidate>
-          <label htmlFor="auth-email">Email</label>
-          <div className="login-field">
-            <IconAtSign />
-            <input id="auth-email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email" />
-          </div>
-          <Msg>{error}</Msg>
-          <button type="submit" className="btn btn-p login-btn" disabled={busy}>
-            {busy && <Spinner />}
-            {busy ? 'Sending…' : 'Send reset link'}
-          </button>
-        </form>
-      )}
-      <p className="login-foot">Remembered it? <a href="#/login" className="auth-link">Sign in</a></p>
-    </>
+    <div className="au-step" key="form">
+      <a href="#/login" className="au-back"><IcBack /> Back to sign in</a>
+      <AuthHeader icon={<IcKey />} title="Reset your password" sub="Enter your account's email and we'll send you a link to choose a new one." />
+      <form onSubmit={submit} noValidate>
+        <Field id="auth-email" label="Email" icon={<IconAtSign />}>
+          <input id="auth-email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" autoComplete="email" />
+        </Field>
+        <AuthMsg>{error}</AuthMsg>
+        <button type="submit" className="au-btn au-btn-p" disabled={busy}>
+          {busy && <Spinner />}
+          {busy ? 'Sending…' : 'Send reset link'}
+          {!busy && <IcArrow />}
+        </button>
+      </form>
+      <p className="au-foot">Remembered it? <a href="#/login" className="au-link">Sign in</a></p>
+    </div>
   )
 }
 
@@ -371,45 +342,45 @@ function VerifyEmail({ onLogin }) {
 
   if (expired) {
     return (
-      <>
-        <Brand title="Sign-up expired" sub="That verification link is no longer valid." />
-        <p className="auth-fine" style={{ marginTop: 0 }}>Verification links last 24 hours. Sign up again and we'll send a fresh one.</p>
-        <button type="button" className="btn btn-p login-btn" onClick={useDifferent}>Sign up again</button>
-        <p className="login-foot">Already verified? <a href="#/login" className="auth-link">Sign in</a></p>
-      </>
+      <div className="au-step" key="expired">
+        <AuthHeader icon={<IcClock />} tone="warn" title="Sign-up expired" sub="That verification link is no longer valid." />
+        <p className="au-note">Verification links last 24 hours. Sign up again and we'll send a fresh one.</p>
+        <button type="button" className="au-btn au-btn-p" onClick={useDifferent}>Sign up again <IcArrow /></button>
+        <p className="au-foot">Already verified? <a href="#/login" className="au-link">Sign in</a></p>
+      </div>
     )
   }
 
   return (
-    <>
-      <div className="login-brand">
-        <span className="login-logo auth-mail-ic"><IconMailCheck /></span>
-        <h1>Check your inbox</h1>
-        <p>
-          We sent a verification link to<br />
-          <b className="auth-email-b">{pending.email || 'your email'}</b>
-        </p>
+    <div className="au-step" key="waiting">
+      <AuthHeader
+        icon={<IconMailCheck />}
+        pulse
+        title="Check your inbox"
+        sub={<>We sent a verification link to <b className="au-strong">{pending.email || 'your email'}</b></>}
+      />
+
+      <div className="au-wait" role="status">
+        <span className="au-dot" aria-hidden="true" />
+        <span>Waiting for you to click the link. This page continues by itself, even if you open the email on your phone.</span>
       </div>
 
-      <p className="auth-fine" style={{ marginTop: 0 }}>
-        Click the link in that email to activate your account. This page continues automatically once you have — even if you open the link on your phone.
-      </p>
+      <AuthMsg>{error}</AuthMsg>
+      <AuthMsg kind="ok">{note}</AuthMsg>
 
-      <Msg>{error}</Msg>
-      <Msg kind="ok">{note}</Msg>
-
-      <button type="button" className="btn btn-p login-btn" onClick={check} disabled={!!busy}>
+      <button type="button" className="au-btn au-btn-p" onClick={check} disabled={!!busy}>
         {busy === 'check' && <Spinner />}
         {busy === 'check' ? 'Checking…' : "I've verified my email"}
       </button>
-      <button type="button" className="btn btn-g login-btn" onClick={resend} disabled={!!busy || cooldown > 0} style={{ marginTop: 10 }}>
+      <button type="button" className="au-btn au-btn-g" onClick={resend} disabled={!!busy || cooldown > 0}>
+        {busy === 'resend' && <Spinner />}
         {busy === 'resend' ? 'Sending…' : cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend email'}
       </button>
 
-      <p className="login-foot">
-        Wrong address? <button type="button" className="auth-link auth-linkbtn" onClick={useDifferent}>Use a different email</button>
+      <p className="au-foot">
+        Wrong address? <button type="button" className="au-link" onClick={useDifferent}>Use a different email</button>
       </p>
-    </>
+    </div>
   )
 }
 
@@ -418,17 +389,18 @@ export default function Login({ onLogin, route = 'login' }) {
 
   useEffect(() => { preloadFirebase() }, [])
 
+  // Sign in ⇄ Sign up share one view (the form stays mounted); the others enter fresh.
+  const view = mode === 'signup' ? 'login' : mode
+
   return (
-    <div className="login-wrap">
-      <div className="login-card auth-card">
-        {mode === 'forgot' ? (
-          <Forgot />
-        ) : mode === 'verify-email' ? (
-          <VerifyEmail onLogin={onLogin} />
-        ) : (
-          <SignInOrUp mode={mode} onLogin={onLogin} />
-        )}
-      </div>
-    </div>
+    <AuthLayout view={view}>
+      {mode === 'forgot' ? (
+        <Forgot />
+      ) : mode === 'verify-email' ? (
+        <VerifyEmail onLogin={onLogin} />
+      ) : (
+        <SignInOrUp mode={mode} onLogin={onLogin} />
+      )}
+    </AuthLayout>
   )
 }
