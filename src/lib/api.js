@@ -17,12 +17,6 @@ const CORE_BASE = (import.meta.env.VITE_CORE_URL || '').replace(/\/$/, '') || BA
 export const apiUrl = (path) => BASE + path
 export const coreUrl = (path) => CORE_BASE + path
 
-// The Apollo FREE scraper — a SEPARATE product/server (the extension-bridge webapp:
-// browser-IP mixed_people/search replay + real-time CSRF), distinct from the paid Apollo above.
-// Defaults to the production host; override with VITE_APOLLO_FREE_SCRAPER_URL.
-const APOLLO_FREE_BASE = (import.meta.env.VITE_APOLLO_FREE_SCRAPER_URL || 'https://apollo.coldcast.io').replace(/\/$/, '')
-export const apolloFreeUrl = (path) => APOLLO_FREE_BASE + path
-
 // The LinkedIn URL Enricher also runs on its OWN server. Point the dashboard at it
 // via VITE_LINKEDIN_ENRICHER_URL. Empty until deployed — the tab shows a setup hint.
 const ENRICHER_BASE = (import.meta.env.VITE_LINKEDIN_ENRICHER_URL || '').replace(/\/$/, '')
@@ -37,11 +31,6 @@ export const companyUrl = (path) => COMPANY_BASE + path
 // via the extension bridge). Defaults to the production host; override with VITE_POST_SCRAPER_URL.
 const POST_BASE = (import.meta.env.VITE_POST_SCRAPER_URL || 'https://linkedinpostscraper.coldcast.io').replace(/\/$/, '')
 export const postUrl = (path) => POST_BASE + path
-
-// The ZoomInfo scraper — its OWN server too (drives the user's browser via the bridge).
-// Defaults to the production host; override with VITE_ZOOMINFO_SCRAPER_URL.
-const ZOOMINFO_BASE = (import.meta.env.VITE_ZOOMINFO_SCRAPER_URL || 'https://zoominfo.coldcast.io').replace(/\/$/, '')
-export const zoominfoUrl = (path) => ZOOMINFO_BASE + path
 
 // The Domain Enricher — its OWN server (drives the user's browser via the bridge for
 // the browser-based sources; the rest are server-side). Upload a CSV of company domains.
@@ -62,11 +51,9 @@ export const lisearchUrl = (path) => LISEARCH_BASE + path
 const hostOf = (u) => { try { return new URL(u).host } catch { return '' } }
 export const SCRAPER_HOSTS = {
   salesnav: hostOf(BASE),
-  apollofree: hostOf(APOLLO_FREE_BASE),
   company: hostOf(COMPANY_BASE),
   enricher: hostOf(ENRICHER_BASE),
   post: hostOf(POST_BASE),
-  zoominfo: hostOf(ZOOMINFO_BASE),
   domain: hostOf(DOMAIN_BASE),
   lisearch: hostOf(LISEARCH_BASE),
 }
@@ -306,19 +293,6 @@ export const api = {
   verifyDownloadUrl: (id, fmt = 'csv') =>
     coreUrl(`/api/verify/download/${encodeURIComponent(id)}?format=${fmt}&token=${encodeURIComponent(getToken())}`),
 
-  // ── Apollo FREE scraper (SEPARATE server — the extension-bridge webapp) ──
-  apolloFreeConfigured: () => Boolean(APOLLO_FREE_BASE),
-  apolloFreeJobs: () => asJson('/api/jobs', { base: APOLLO_FREE_BASE }),
-  apolloFreeCreate: (payload) => postJson('/api/jobs', payload, { base: APOLLO_FREE_BASE }),
-  // profileId (optional): the browser online now → the server re-binds the job to it (run-time bind).
-  apolloFreeStart: (id, profileId) => postJson(`/api/jobs/${id}/start`, profileId ? { profileId } : undefined, { base: APOLLO_FREE_BASE }),
-  apolloFreeAppend: (id, payload) => postJson(`/api/jobs/${id}/append`, payload, { base: APOLLO_FREE_BASE }),
-  apolloFreeStop: (id) => postJson(`/api/jobs/${id}/stop`, undefined, { base: APOLLO_FREE_BASE }),
-  apolloFreeDelete: (id) => del(`/api/jobs/${id}`, { base: APOLLO_FREE_BASE }),
-  apolloFreeLogs: (id) => asJson(`/api/jobs/${id}/logs`, { base: APOLLO_FREE_BASE }),
-  apolloFreeEvents: () => new EventSource(apolloFreeUrl(`/api/events?token=${encodeURIComponent(getToken())}`)),
-  apolloFreeDownloadUrl: (id) => apolloFreeUrl(`/api/jobs/${id}/csv?token=${encodeURIComponent(getToken())}`),
-
   // ── LinkedIn URL Enricher (its OWN server; same Bearer auth + shared Core billing) ──
   // Jobs are created by UPLOADING a CSV / pasting URLs (multipart), logs are plain
   // text, and downloads split into enriched vs issues-only.
@@ -341,7 +315,7 @@ export const api = {
     enricherUrl(`/api/export/${id}?${issues ? 'issues=1&' : ''}token=${encodeURIComponent(getToken())}`),
 
   // ── Company scraper (Sales Nav account/company search; its OWN server) ──
-  // Same job API as Apollo — create from a URL, SSE, csv download (+ xlsx server-side).
+  // Create from a URL, SSE, csv download (+ xlsx server-side).
   companyConfigured: () => Boolean(COMPANY_BASE),
   companyJobs: () => asJson('/api/jobs', { base: COMPANY_BASE }),
   companyCreate: (payload) => postJson('/api/jobs', payload, { base: COMPANY_BASE }),
@@ -358,7 +332,7 @@ export const api = {
 
   // ── LinkedIn Post-engagers scraper (its OWN server; same Bearer auth + shared Core billing) ──
   // One post URL → reactor / commenter / reposter profile URLs, scraped in the user's
-  // connected browser via the extension bridge. Same job API shape as Company/Apollo.
+  // connected browser via the extension bridge. Same job API shape as Company.
   postConfigured: () => Boolean(POST_BASE),
   postJobs: async () => {
     const d = await asJson('/api/jobs', { base: POST_BASE })
@@ -375,25 +349,6 @@ export const api = {
   },
   postEvents: () => new EventSource(postUrl(`/api/events?token=${encodeURIComponent(getToken())}`)),
   postDownloadUrl: (id) => postUrl(`/api/jobs/${id}/csv?token=${encodeURIComponent(getToken())}`),
-
-  // ── ZoomInfo scraper (its OWN server; same Bearer auth + shared Core billing) ──
-  // A ZoomInfo Lite search URL → people/company rows, scraped in the user's connected
-  // browser via the extension bridge. Same job API shape as the other scrapers.
-  zoominfoConfigured: () => Boolean(ZOOMINFO_BASE),
-  zoominfoJobs: async () => {
-    const d = await asJson('/api/jobs', { base: ZOOMINFO_BASE })
-    return d && Array.isArray(d.jobs) ? d.jobs : []
-  },
-  zoominfoCreate: (payload) => postJson('/api/jobs', payload, { base: ZOOMINFO_BASE }),
-  zoominfoStart: (id) => postJson(`/api/jobs/${id}/start`, undefined, { base: ZOOMINFO_BASE }),
-  zoominfoStop: (id) => postJson(`/api/jobs/${id}/stop`, undefined, { base: ZOOMINFO_BASE }),
-  zoominfoDelete: (id) => del(`/api/jobs/${id}`, { base: ZOOMINFO_BASE }),
-  zoominfoLogs: async (id) => {
-    const j = await asJson(`/api/jobs/${encodeURIComponent(id)}`, { base: ZOOMINFO_BASE })
-    return { logs: (j && j.logs) || [] }
-  },
-  zoominfoEvents: () => new EventSource(zoominfoUrl(`/api/events?token=${encodeURIComponent(getToken())}`)),
-  zoominfoDownloadUrl: (id, fmt = 'csv') => zoominfoUrl(`/api/jobs/${id}/${fmt}?token=${encodeURIComponent(getToken())}`),
 
   // ── Domain Enricher (its OWN server; same Bearer auth + shared Core credit billing) ──
   // Upload a CSV of company domains → firmographics + decision-makers, enriched in the

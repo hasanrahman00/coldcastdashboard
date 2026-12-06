@@ -8,11 +8,9 @@ import Sidebar from './Sidebar.jsx'
 import SalesNav from '../pages/salesnav/SalesNav.jsx'
 import WaterfallEnricher from '../pages/waterfall/WaterfallEnricher.jsx'
 import VerifyEmail from '../pages/verify/VerifyEmail.jsx'
-import ApolloFreeScraper from '../pages/apollofree/ApolloFreeScraper.jsx'
 import LinkedInEnricher from '../pages/enricher/LinkedInEnricher.jsx'
 import CompanyScraper from '../pages/company/CompanyScraper.jsx'
 import PostScraper from '../pages/post/PostScraper.jsx'
-import ZoomInfoScraper from '../pages/zoominfo/ZoomInfoScraper.jsx'
 import DomainEnricher from '../pages/domain/DomainEnricher.jsx'
 import LinkedInSearchScraper from '../pages/lisearch/LinkedInSearchScraper.jsx'
 import SalesNavDeal from '../pages/sndeal/SalesNavDeal.jsx'
@@ -97,11 +95,9 @@ export default function Dashboard({ onLogout }) {
     const product = getProduct(route)
     if (route === 'waterfall') page = <WaterfallEnricher />
     else if (route === 'verify') page = <VerifyEmail />
-    else if (route === 'apollofree') page = <ApolloFreeScraper />
     else if (route === 'linkedin') page = <LinkedInEnricher />
     else if (route === 'company') page = <CompanyScraper />
     else if (route === 'post') page = <PostScraper />
-    else if (route === 'zoominfo') page = <ZoomInfoScraper />
     else if (route === 'domain') page = <DomainEnricher />
     else if (route === 'lisearch') page = <LinkedInSearchScraper />
     else if (route === 'sndeal') page = <SalesNavDeal />

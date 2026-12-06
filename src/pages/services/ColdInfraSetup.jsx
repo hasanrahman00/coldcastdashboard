@@ -90,7 +90,7 @@ export default function ColdInfraSetup() {
       </div>
       <div className="fg">
         <label>Cold outreach platform to connect</label>
-        <input type="text" value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="Instantly, Smartlead, Apollo, Lemlist…" />
+        <input type="text" value={platform} onChange={(e) => setPlatform(e.target.value)} placeholder="Instantly, Smartlead, Lemlist…" />
       </div>
       <div className="fg">
         <label className="svc-check">

@@ -120,11 +120,9 @@ export function AppProvider({ initialMe, onLogout, children }) {
   // Hydrate each grid from THIS user's cached snapshot so a reload renders instantly;
   // the live SSE/poll below replaces it with authoritative data the moment it arrives.
   const [jobs, setJobs] = useState(() => readJobsCache(uid, 'salesnav'))
-  const [apolloFreeJobs, setApolloFreeJobs] = useState(() => readJobsCache(uid, 'apollofree')) // Apollo FREE scraper jobs (its OWN server) — SSE slice below
   const [enricherJobs, setEnricherJobs] = useState(() => readJobsCache(uid, 'enricher')) // LinkedIn URL Enricher jobs (separate server) — polled below
   const [companyJobs, setCompanyJobs] = useState(() => readJobsCache(uid, 'company')) // Company scraper jobs (separate server) — SSE below
   const [postJobs, setPostJobs] = useState(() => readJobsCache(uid, 'post')) // LinkedIn post-engagers scraper (separate server) — SSE below
-  const [zoominfoJobs, setZoomInfoJobs] = useState(() => readJobsCache(uid, 'zoominfo')) // ZoomInfo scraper (separate server) — SSE below
   const [domainJobs, setDomainJobs] = useState(() => readJobsCache(uid, 'domain')) // Domain enricher (separate server) — SSE below
   const [lisearchJobs, setLisearchJobs] = useState(() => readJobsCache(uid, 'lisearch')) // LinkedIn Search scraper (separate server) — SSE below
   const [profiles, setProfiles] = useState([])
@@ -194,7 +192,7 @@ export function AppProvider({ initialMe, onLogout, children }) {
   // a backgrounded tab, or a proxy idle-timeout WITHOUT a clean CLOSED event — which
   // used to freeze this grid until the user hard-refreshed. So we ALSO poll (gated on
   // visibility) and, on focus/visible, force a fresh fetch + revive the stream if it
-  // isn't OPEN. Mirrors the Apollo/Company slices, which already poll.
+  // isn't OPEN. Mirrors the Company slice, which already polls.
   useEffect(() => {
     let es
     let closed = false
@@ -286,88 +284,6 @@ export function AppProvider({ initialMe, onLogout, children }) {
     }
   }, [])
 
-  // ── Apollo FREE scraper jobs (its OWN separate server) — same SSE + 5s poll shape ──
-  const upsertApolloFreeJob = useCallback((job) => {
-    if (!job || !job.id) return
-    setApolloFreeJobs((prev) => {
-      const i = prev.findIndex((j) => j.id === job.id)
-      if (i === -1) return [job, ...prev]
-      const next = prev.slice()
-      next[i] = job
-      return next
-    })
-  }, [])
-  const removeApolloFreeJob = useCallback((id) => {
-    setApolloFreeJobs((prev) => prev.filter((j) => j.id !== id))
-  }, [])
-
-  // Resilient live stream for Apollo-FREE — same hardened shape as the Sales Nav slice above:
-  // reconnect with exponential backoff on a CLOSED stream, a paired load() that detects a dead
-  // token (AuthError → onLogout, since an SSE 401 only closes silently), and a focus/visibility
-  // revive so a slept/backgrounded tab's dead stream comes back instantly instead of freezing on
-  // the 5s poll. Retry is applied ONLY to the read-only stream + jobs GET — never to mutations.
-  useEffect(() => {
-    if (!api.apolloFreeConfigured()) return
-    let es
-    let closed = false
-    let retry
-    let backoff = 3000
-    let failures = 0
-
-    const load = async () => {
-      if (closed) return
-      try {
-        const list = await api.apolloFreeJobs()
-        if (!closed && Array.isArray(list)) setApolloFreeJobs(list)
-      } catch (e) {
-        if (e instanceof AuthError) { closed = true; clearTimeout(retry); onLogout(); return }
-        /* else keep last-known; the SSE + next poll reconcile */
-      }
-    }
-
-    const connect = () => {
-      try { es = api.apolloFreeEvents() } catch { return }
-      es.addEventListener('init', (e) => {
-        failures = 0; backoff = 3000   // healthy stream → reset the backoff
-        try { const d = JSON.parse(e.data); setApolloFreeJobs(Array.isArray(d) ? d : []) } catch {}
-      })
-      es.addEventListener('job:update', (e) => {
-        try { upsertApolloFreeJob(JSON.parse(e.data)) } catch {}
-      })
-      es.addEventListener('job:delete', (e) => {
-        try { const { id } = JSON.parse(e.data); setApolloFreeJobs((p) => p.filter((j) => j.id !== id)) } catch {}
-      })
-      es.onerror = () => {
-        if (es.readyState === EventSource.CLOSED && !closed) {
-          clearTimeout(retry)
-          if (++failures >= 4) load()   // several straight closes → confirm the token (AuthError → logout)
-          retry = setTimeout(connect, backoff)
-          backoff = Math.min(backoff * 2, 30000)
-        }
-      }
-    }
-
-    load()
-    connect()
-    const poll = setInterval(() => { if (!document.hidden) load() }, 5000)
-    const onVisible = () => {
-      if (document.hidden) return
-      load()
-      if (!es || es.readyState !== EventSource.OPEN) { try { if (es) es.close() } catch {} connect() }
-    }
-    window.addEventListener('focus', onVisible)
-    document.addEventListener('visibilitychange', onVisible)
-
-    return () => {
-      closed = true
-      clearTimeout(retry)
-      clearInterval(poll)
-      window.removeEventListener('focus', onVisible)
-      document.removeEventListener('visibilitychange', onVisible)
-      try { es?.close() } catch {}
-    }
-  }, [upsertApolloFreeJob])
-
   // ── LinkedIn URL Enricher jobs (its OWN server) — polled for the GLOBAL counters ──
   // No global SSE (its stream is per-job), so a light 6s poll keeps the header's
   // Total/Running live from any tab. No-op when the enricher server isn't configured.
@@ -388,7 +304,7 @@ export function AppProvider({ initialMe, onLogout, children }) {
   }, [])
 
   // ── Company scraper jobs (its OWN server) — live for the tab + GLOBAL counters ──
-  // Same shape as the Apollo slice (global SSE + 5s poll); the Company tab reads this
+  // Same shape as the Sales Nav slice (global SSE + 5s poll); the Company tab reads this
   // shared store. No-op when the Company server isn't configured.
   const upsertCompanyJob = useCallback((job) => {
     if (!job || !job.id) return
@@ -476,46 +392,6 @@ export function AppProvider({ initialMe, onLogout, children }) {
     const poll = setInterval(() => { if (!document.hidden) load() }, 5000)
     return () => { alive = false; clearInterval(poll); try { es?.close() } catch {} }
   }, [upsertPostJob])
-
-  // ── ZoomInfo scraper jobs (its OWN server) — live for the tab + counters ──
-  const upsertZoomInfoJob = useCallback((job) => {
-    if (!job || !job.id) return
-    setZoomInfoJobs((prev) => {
-      const i = prev.findIndex((j) => j.id === job.id)
-      if (i === -1) return [job, ...prev]
-      const next = prev.slice()
-      next[i] = job
-      return next
-    })
-  }, [])
-  const removeZoomInfoJob = useCallback((id) => {
-    setZoomInfoJobs((prev) => prev.filter((j) => j.id !== id))
-  }, [])
-
-  useEffect(() => {
-    if (!api.zoominfoConfigured()) return
-    let alive = true
-    let es
-    const load = async () => {
-      try {
-        const list = await api.zoominfoJobs()
-        if (alive) setZoomInfoJobs(Array.isArray(list) ? list : [])
-      } catch { /* keep last-known; the 5s poll reconciles */ }
-    }
-    load()
-    try {
-      es = api.zoominfoEvents()
-      es.addEventListener('init', (e) => {
-        try { const d = JSON.parse(e.data); if (alive) setZoomInfoJobs(Array.isArray(d) ? d : []) } catch {}
-      })
-      es.addEventListener('job:update', (e) => { try { upsertZoomInfoJob(JSON.parse(e.data)) } catch {} })
-      es.addEventListener('job:delete', (e) => {
-        try { const { id } = JSON.parse(e.data); if (alive) setZoomInfoJobs((p) => p.filter((j) => j.id !== id)) } catch {}
-      })
-    } catch { /* EventSource unavailable → poll only */ }
-    const poll = setInterval(() => { if (!document.hidden) load() }, 5000)
-    return () => { alive = false; clearInterval(poll); try { es?.close() } catch {} }
-  }, [upsertZoomInfoJob])
 
   // ── Domain enricher jobs (its OWN server) — live for the tab + counters ──
   const upsertDomainJob = useCallback((job) => {
@@ -726,7 +602,7 @@ export function AppProvider({ initialMe, onLogout, children }) {
   // usage now tick live as a job runs, without a reload — and stay quiet when idle
   // (the 8s poll covers that) so Core isn't hammered.
   useEffect(() => {
-    const active = [jobs, apolloFreeJobs, companyJobs, postJobs, zoominfoJobs, domainJobs, lisearchJobs, enricherJobs]
+    const active = [jobs, companyJobs, postJobs, domainJobs, lisearchJobs, enricherJobs]
       .some((list) => (list || []).some((j) => j && (j.status === 'running' || j.status === 'queued')))
     if (!active) return
     const t = setTimeout(() => {
@@ -735,7 +611,7 @@ export function AppProvider({ initialMe, onLogout, children }) {
       refreshProfiles()
     }, 1200)
     return () => clearTimeout(t)
-  }, [jobs, apolloFreeJobs, companyJobs, postJobs, zoominfoJobs, domainJobs, lisearchJobs, enricherJobs, refreshCredits, refreshProfiles])
+  }, [jobs, companyJobs, postJobs, domainJobs, lisearchJobs, enricherJobs, refreshCredits, refreshProfiles])
 
   // ── Default the active-profile radio to THIS BROWSER ───────────────────
   // The profile connected through the dashboard's own browser (localExt) is the
@@ -910,11 +786,9 @@ export function AppProvider({ initialMe, onLogout, children }) {
   // the grids instantly (see readJobsCache). Each effect rewrites only when its own list
   // changes; the live SSE/poll stays the source of truth — this is just the warm snapshot.
   useEffect(() => { writeJobsCache(uid, 'salesnav', jobs) }, [uid, jobs])
-  useEffect(() => { writeJobsCache(uid, 'apollofree', apolloFreeJobs) }, [uid, apolloFreeJobs])
   useEffect(() => { writeJobsCache(uid, 'enricher', enricherJobs) }, [uid, enricherJobs])
   useEffect(() => { writeJobsCache(uid, 'company', companyJobs) }, [uid, companyJobs])
   useEffect(() => { writeJobsCache(uid, 'post', postJobs) }, [uid, postJobs])
-  useEffect(() => { writeJobsCache(uid, 'zoominfo', zoominfoJobs) }, [uid, zoominfoJobs])
   useEffect(() => { writeJobsCache(uid, 'domain', domainJobs) }, [uid, domainJobs])
   useEffect(() => { writeJobsCache(uid, 'lisearch', lisearchJobs) }, [uid, lisearchJobs])
 
@@ -1138,11 +1012,11 @@ export function AppProvider({ initialMe, onLogout, children }) {
         if ((set || A).includes(String((j && j.status) || '').toLowerCase())) out.push({ scraper: label, id: j.id, name: j.name || '' })
       }
     }
-    scan(jobs, 'Sales Nav'); scan(apolloFreeJobs, 'Apollo'); scan(companyJobs, 'Company')
-    scan(postJobs, 'Post Engagers'); scan(zoominfoJobs, 'ZoomInfo'); scan(domainJobs, 'Domain Enricher')
+    scan(jobs, 'Sales Nav'); scan(companyJobs, 'Company')
+    scan(postJobs, 'Post Engagers'); scan(domainJobs, 'Domain Enricher')
     scan(lisearchJobs, 'LinkedIn Search'); scan(enricherJobs, 'URL Enricher', ENRICH_ACTIVE)
     return out
-  }, [jobs, apolloFreeJobs, companyJobs, postJobs, zoominfoJobs, domainJobs, lisearchJobs, enricherJobs])
+  }, [jobs, companyJobs, postJobs, domainJobs, lisearchJobs, enricherJobs])
 
   const concurrencyLimit = Math.max(1, Number(me?.user?.concurrencyLimit) || 1)
   const runningCount = runningJobs.length
@@ -1181,9 +1055,6 @@ export function AppProvider({ initialMe, onLogout, children }) {
     me,
     expired,
     jobs,
-    apolloFreeJobs,
-    upsertApolloFreeJob,
-    removeApolloFreeJob,
     enricherJobs,
     companyJobs,
     upsertCompanyJob,
@@ -1191,9 +1062,6 @@ export function AppProvider({ initialMe, onLogout, children }) {
     postJobs,
     upsertPostJob,
     removePostJob,
-    zoominfoJobs,
-    upsertZoomInfoJob,
-    removeZoomInfoJob,
     domainJobs,
     upsertDomainJob,
     removeDomainJob,

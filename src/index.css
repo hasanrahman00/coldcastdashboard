@@ -416,7 +416,7 @@ a.btn:hover{text-decoration:none}
 .jg-head h3{font-size:15px;font-weight:600;letter-spacing:-.01em}
 .jg-head .count{font-size:12px;color:var(--text-muted);font-weight:500}
 
-/* Card grid — SHARED by every scraper module (Sales Nav, Apollo, ZoomInfo, …) so
+/* Card grid — SHARED by every scraper module (Sales Nav, Company, LinkedIn Search, …) so
    all job tables look identical. EXACTLY 3 cards per row (2 on tablet, 1 on
    mobile); taller cards via .jc min-height. */
 .jg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}
@@ -1411,8 +1411,6 @@ body{flex-direction:column}
    base is defined AFTER these, so a bare .t-nav lost to its white background). */
 .grad.t-nav{background:linear-gradient(135deg,#2563eb,#1d4ed8)}
 .grad.t-co{background:linear-gradient(135deg,#0ea5e9,#0369a1)}
-.grad.t-apollo{background:linear-gradient(135deg,#7c3aed,#5b21b6)}
-.grad.t-zi{background:linear-gradient(135deg,#0d9488,#115e59)}
 .grad.t-search{background:linear-gradient(135deg,#f59e0b,#b45309)}
 .grad.t-post{background:linear-gradient(135deg,#ec4899,#be185d)}
 .grad.t-url{background:linear-gradient(135deg,#6366f1,#4338ca)}
@@ -1474,10 +1472,8 @@ body{flex-direction:column}
    data-p attribute. */
 [data-p="salesnav"]{--pc:#4f7cf5}
 [data-p="waterfall"]{--pc:#0891b2}
-[data-p="apollofree"]{--pc:#ea580c}
 [data-p="linkedin"]{--pc:#3257d6}
 [data-p="company"]{--pc:#1a1a1a}
-[data-p="zoominfo"]{--pc:#7c3aed}
 [data-p="verify"]{--pc:#059669}
 [data-p="domain"]{--pc:#db2777}
 [data-p="sndeal"]{--pc:#16a34a}

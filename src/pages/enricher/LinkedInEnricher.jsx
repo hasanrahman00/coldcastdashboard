@@ -6,7 +6,7 @@ import EnricherJobCard from './EnricherJobCard.jsx'
 import { useApp } from '../../store/AppStore.jsx'
 import { IconUpload, IconChevronLeft, IconChevronRight } from '../../lib/icons.jsx'
 
-const JOBS_PER_PAGE = 9 // 3 × 3 — matches the Sales Nav / Apollo grid
+const JOBS_PER_PAGE = 9 // 3 × 3 — matches the Sales Nav grid
 
 // LinkedIn URL Enricher tab. Runs on its OWN server (separate VPS), so this tab owns
 // its data: it lists jobs from the enricher backend (4s poll — the enricher's SSE is
