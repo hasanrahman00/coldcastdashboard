@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { IconLogo, IconLayers, IconZap, IconMailCheck } from '../lib/icons.jsx'
+import { IconLogo, IconLayers, IconSearch, IconLink } from '../lib/icons.jsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Shared look for the public sign-in screens (pages/Login.jsx, pages/AuthAction.jsx).
@@ -10,11 +10,11 @@ import { IconLogo, IconLayers, IconZap, IconMailCheck } from '../lib/icons.jsx'
 //  Everything animated honours prefers-reduced-motion (see .au in index.css).
 // ─────────────────────────────────────────────────────────────────────────────
 
-// The dashboard's own product descriptions, condensed for the brand panel.
+// What Coldcast does: LinkedIn search, Sales Navigator and LinkedIn URL enrichment.
 const FEATURES = [
-  { Icon: IconLayers, title: 'Lead lists from Sales Navigator, Apollo & ZoomInfo', sub: 'Scraped in your own browser through the extension, out as a clean CSV.' },
-  { Icon: IconZap, title: 'Waterfall enrichment', sub: 'Lusha, ContactOut and SalesQL chained for the most verified work emails.' },
-  { Icon: IconMailCheck, title: 'Built-in email verification', sub: 'Syntax, MX, SMTP and catch-all checks before you hit send.' },
+  { Icon: IconLayers, title: 'LinkedIn Sales Navigator', sub: 'Lead and account lists from your Sales Navigator searches, exported as a clean CSV.' },
+  { Icon: IconSearch, title: 'LinkedIn search', sub: 'Any LinkedIn people search, scraped in your own browser through the extension.' },
+  { Icon: IconLink, title: 'LinkedIn URL enrichment', sub: 'Turn profile URLs into names, verified work emails and company details.' },
 ]
 
 function Wordmark({ className = '' }) {
@@ -58,8 +58,8 @@ export function AuthLayout({ view, children }) {
         <div className="au-gridbg" aria-hidden="true" />
         <Wordmark />
         <div className="au-pitch">
-          <span className="au-kicker">B2B lead data, end to end</span>
-          <h2>Build lists. Find emails.<br />Send with confidence.</h2>
+          <span className="au-kicker">LinkedIn lead data</span>
+          <h2>LinkedIn searches in.<br />Clean lead lists out.</h2>
           <ul className="au-feats">
             {FEATURES.map(({ Icon, title, sub }, i) => (
               <li key={title} style={{ '--i': i }}>
