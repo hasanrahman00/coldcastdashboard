@@ -16,7 +16,7 @@ const IcBell = () => <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><pa
 // disagrees with the nav item you clicked. Product routes use the short mockup names, not
 // products.js navLabel (which differs, e.g. "LinkedIn Sales Navigator").
 const PAGE_NAMES = {
-  home: 'Dashboard', set: 'Settings', setup: 'Setup', api: 'API key', ext: 'Extension',
+  home: 'Dashboard', set: 'Settings', setup: 'Setup', api: 'API keys', ext: 'Extension',
   services: 'Done-for-you', billing: 'Billing',
   salesnav: 'Sales Navigator', company: 'Sales Nav Accounts',
   zoominfo: 'ZoomInfo', lisearch: 'LinkedIn Search', post: 'Post Engagers',
@@ -51,7 +51,8 @@ export default function Topbar({ route, nav, onLogout, onGuide }) {
     return () => document.removeEventListener('click', onDoc)
   }, [])
 
-  const username = me?.user?.username || '—'
+  // Display name: the identity provider's name, else the email, else the handle.
+  const username = me?.user?.name || me?.user?.email || me?.user?.username || '—'
   const secondsLeft = me?.secondsLeft ?? 0
 
   // Scrape budget — shared across ALL scrapers. Prepaid model (creditModel): a persistent
@@ -150,7 +151,7 @@ export default function Topbar({ route, nav, onLogout, onGuide }) {
         <div className={'acct-menu' + (open ? ' on' : '')}>
           <div className="ttl">{me?.secondsLeft == null ? 'No expiry' : fmtTtl(secondsLeft)}</div>
           <button className="acct-item" onClick={() => { setOpen(false); nav('api') }}>
-            <IconKeyOutline /> API key
+            <IconKeyOutline /> API keys
           </button>
           <a
             className="acct-item"

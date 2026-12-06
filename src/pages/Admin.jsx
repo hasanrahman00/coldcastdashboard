@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback } from 'react'
 import { admin, setAdminPassword } from '../lib/api.js'
 import { useToast } from '../store/ToastProvider.jsx'
-import { IconLogo, IconKeyOutline, IconPlus, IconTrash, IconCopy, IconSignout } from '../lib/icons.jsx'
+import { IconLogo, IconKeyOutline, IconTrash, IconSignout } from '../lib/icons.jsx'
 
 const PW_KEY = 'cc_admin_pw'
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 
 function statusOf(u) {
   if (u.disabled) return { label: 'Disabled', color: '#e11d48' }
+  // Pre-switch access-key account: kept for the record, can no longer sign in.
+  if (u.legacy) return { label: 'Legacy', color: '#64748b' }
   if (u.expired) return { label: 'Expired', color: '#b45309' }
   return { label: 'Active', color: '#047857' }
 }
@@ -21,9 +23,11 @@ function daysLeft(u) {
   return d === 1 ? '1 day' : `${d} days`
 }
 
-function shortKey(k) {
-  if (!k) return ''
-  return k.length > 14 ? `${k.slice(0, 6)}…${k.slice(-4)}` : k
+// How the account can sign in: Google, Email (password), or both.
+function signInLabel(u) {
+  const m = Array.isArray(u.signInMethods) ? u.signInMethods : []
+  const names = m.map((x) => (x === 'google' ? 'Google' : x === 'password' ? 'Email' : x))
+  return names.length ? names.join(' + ') : '—'
 }
 
 // ── password gate ────────────────────────────────────────────────────────────
@@ -70,76 +74,6 @@ function Gate({ onUnlock }) {
           <p className="login-foot">Not an admin? <a href="#/salesnav" style={{ color: 'var(--brand)' }}>Go to the dashboard</a></p>
         </form>
       </div>
-    </div>
-  )
-}
-
-// ── create-user form ─────────────────────────────────────────────────────────
-function CreateUser({ onCreated }) {
-  const [username, setUsername] = useState('')
-  const [email, setEmail] = useState('')
-  const [days, setDays] = useState('30')
-  const [busy, setBusy] = useState(false)
-  const [issuedKey, setIssuedKey] = useState('')
-  const toast = useToast()
-
-  const create = async () => {
-    const name = username.trim()
-    if (!name) return toast('Enter a username', 'err')
-    setBusy(true)
-    try {
-      const d = await admin.register({ username: name, days: Number(days) || 30, email: email.trim() })
-      setIssuedKey(d.key || '')
-      setUsername('')
-      setEmail('')
-      toast('User created', 'ok')
-      onCreated()
-    } catch (e) {
-      toast(e.message || 'Could not create user', 'err')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const copyKey = () =>
-    navigator.clipboard?.writeText(issuedKey).then(() => toast('Key copied', 'ok')).catch(() => toast('Copy failed', 'err'))
-
-  return (
-    <div className="sbox">
-      <div className="sbox-h">
-        <div className="sbox-ic"><IconPlus /></div>
-        <h3>Create user</h3>
-      </div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-        <div style={{ flex: '1 1 190px' }}>
-          <label className="adm-l">Username</label>
-          <input type="text" className="adm-inp" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="e.g. acme-corp" onKeyDown={(e) => e.key === 'Enter' && create()} />
-        </div>
-        <div style={{ flex: '1 1 190px' }}>
-          <label className="adm-l">Email <span style={{ textTransform: 'none', fontWeight: 500, color: 'var(--text-faint)' }}>(optional)</span></label>
-          <input type="email" className="adm-inp" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@company.com" onKeyDown={(e) => e.key === 'Enter' && create()} />
-        </div>
-        <div style={{ flex: '0 0 90px' }}>
-          <label className="adm-l">Days</label>
-          <input type="number" className="adm-inp" value={days} onChange={(e) => setDays(e.target.value)} min="1" />
-        </div>
-        <button className="btn btn-p" onClick={create} disabled={busy}>
-          <IconPlus /> {busy ? 'Creating…' : 'Create'}
-        </button>
-      </div>
-
-      {issuedKey && (
-        <div style={{ marginTop: 16 }}>
-          <div className="setup-note" style={{ marginBottom: 8 }}>
-            ⚠ Copy this key now — it's shown <b>once</b>. Hand it to the user to paste into their extension / dashboard.
-          </div>
-          <div className="key-box">
-            <div className="key-val">{issuedKey}</div>
-            <button className="btn btn-p" onClick={copyKey}><IconCopy /> Copy</button>
-            <button className="btn btn-g" onClick={() => setIssuedKey('')}>Done</button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -222,10 +156,6 @@ export default function Admin() {
     if (!window.confirm(`Delete user "${u.username}"? Their job data is NOT deleted, but they lose access.`)) return
     try { await admin.remove(u.id); toast('User deleted', 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
   }
-  const copyKey = (key) => {
-    if (!key) return
-    navigator.clipboard?.writeText(key).then(() => toast('API key copied', 'ok')).catch(() => toast('Copy failed', 'err'))
-  }
   // Top up (or set) a user's credit wallet for email enrich / verify / domain.
   const editCredits = async (u) => {
     const v = window.prompt(`Credits for "${u.username}" (enrich / verify / domain):`, String(u.credits ?? ''))
@@ -293,7 +223,11 @@ export default function Admin() {
               )}
             </div>
           )}
-          <CreateUser onCreated={refresh} />
+          <p className="setup-note" style={{ marginBottom: 14 }}>
+            People create their own accounts (Google or email + password) and their own API keys on the
+            dashboard — there is no admin-issued key any more. <b>Legacy</b> rows are pre-switch access-key
+            accounts: kept for the record, but they can no longer sign in or spend credits.
+          </p>
 
           <div className="sbox">
             <div className="sbox-h">
@@ -301,20 +235,24 @@ export default function Admin() {
               <h3>Users <span style={{ color: 'var(--text-muted)', fontWeight: 500, fontSize: 13 }}>({users.length})</span></h3>
             </div>
             {users.length === 0 ? (
-              <div className="profile-empty">No users yet. Create one above.</div>
+              <div className="profile-empty">No users yet.</div>
             ) : (
               <div className="adm-table-wrap">
                 <table className="adm-table">
                   <thead>
-                    <tr><th>Username</th><th>Email</th><th>Created</th><th>Scrape cr</th><th>Credits</th><th>Concur</th><th>Status</th><th>API key</th><th className="adm-actions-h">Actions</th></tr>
+                    <tr><th>User</th><th>Email</th><th>Sign-in</th><th>Created</th><th>Scrape cr</th><th>Credits</th><th>Concur</th><th>Status</th><th>API keys</th><th className="adm-actions-h">Actions</th></tr>
                   </thead>
                   <tbody>
                     {users.map((u) => {
                       const st = statusOf(u)
                       return (
                         <tr key={u.id}>
-                          <td className="adm-name">{u.username}</td>
+                          <td className="adm-name">
+                            {u.name || u.username}
+                            {u.name && <div className="adm-sub">{u.username}</div>}
+                          </td>
                           <td className="adm-emailcell">{u.email || <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
+                          <td>{u.legacy ? <span style={{ color: 'var(--text-faint)' }}>Access key</span> : signInLabel(u)}</td>
                           <td>{fmtDate(u.createdAt)}</td>
                           <td>
                             <button className="adm-limit" onClick={() => grantScrape(u)} title="Click to ADD prepaid scrape credits (10,000 = one $3 pack)">
@@ -332,16 +270,7 @@ export default function Admin() {
                             </button>
                           </td>
                           <td><span className="adm-badge" style={{ color: st.color, background: st.color + '18' }}>{st.label}</span></td>
-                          <td>
-                            {u.key ? (
-                              <span className="adm-key">
-                                <code>{shortKey(u.key)}</code>
-                                <button className="adm-key-btn" title="Copy API key" onClick={() => copyKey(u.key)}><IconCopy /></button>
-                              </span>
-                            ) : (
-                              <span style={{ color: 'var(--text-faint)' }}>—</span>
-                            )}
-                          </td>
+                          <td>{u.legacy ? <span style={{ color: 'var(--text-faint)' }}>—</span> : (u.apiKeyCount ?? 0)}</td>
                           <td>
                             <div className="adm-actions">
                               <button className="btn btn-d btn-sm" onClick={() => remove(u)}><IconTrash /> Del</button>
@@ -378,6 +307,7 @@ function AdminStyles() {
       .adm-trial{margin-left:8px;display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.5px;color:#0e7490;background:rgba(8,145,178,.12)}
       .adm-emailcell{color:var(--text-muted)}
       .adm-days{font-weight:600;color:var(--text);white-space:nowrap}
+      .adm-sub{font-size:11px;font-weight:500;color:var(--text-faint);margin-top:2px}
       .adm-key{display:inline-flex;align-items:center;gap:6px}
       .adm-key code{font-family:var(--mono);font-size:11.5px;color:var(--text-muted);background:var(--bg-elev-2);padding:3px 8px;border-radius:6px;white-space:nowrap}
       .adm-key-btn{display:inline-grid;place-items:center;width:26px;height:26px;border:none;border-radius:7px;background:var(--brand-grad);color:#fff;cursor:pointer;flex-shrink:0}

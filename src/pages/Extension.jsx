@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
-import { api, getSavedKey, setSavedKey } from '../lib/api.js'
+import { useState } from 'react'
+import { useApp } from '../store/AppStore.jsx'
 import { useToast } from '../store/ToastProvider.jsx'
 import { IconPuzzle } from '../lib/icons.jsx'
+import { copyText, autoCopyNewKey } from './ApiKey.jsx'
 
 // Chrome Web Store listing for the Coldcast extension. Auto-updates, no unpacking.
 const EXT_URL =
@@ -13,19 +14,20 @@ const IcCopy = () => <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><re
 
 export default function Extension() {
   const toast = useToast()
-  const [key, setKey] = useState(getSavedKey())
+  const { freshKey, createKey } = useApp()
+  const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    let alive = true
-    api.me().then((d) => { if (alive && d && d.key) { setKey(d.key); setSavedKey(d.key) } }).catch(() => {})
-    return () => { alive = false }
-  }, [])
-
-  const copyKey = () => {
-    if (!key) return toast('No key yet — open the API key tab', 'err')
-    navigator.clipboard?.writeText(key)
-      .then(() => toast('API key copied', 'ok'))
-      .catch(() => toast('Copy failed — select it and copy manually', 'err'))
+  // Keys are shown only once, so this step mints a fresh one for this browser.
+  const makeKey = async () => {
+    setBusy(true)
+    try {
+      const d = await createKey('Chrome extension')
+      if (d && d.key) autoCopyNewKey(d.key, toast)
+    } catch (e) {
+      toast(e.message || 'Could not create a key', 'err')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -64,13 +66,23 @@ export default function Extension() {
           <span className="xt-num">3</span>
           <div className="xt-body">
             <h4>Connect with your API key</h4>
-            <p>Click the Coldcast icon to open it, paste the key below, and hit <b>Save</b>. This links this browser to your workspace — wait for it to show <b>“connected.”</b></p>
-            <div className="xt-key">
-              <code className="xt-key-val">{key || 'Open the API key tab to generate your key'}</code>
-              <button className="xt-key-copy" onClick={copyKey} disabled={!key} title="Copy API key">
-                <IcCopy /> Copy
-              </button>
-            </div>
+            <p>Click the Coldcast icon to open it, paste an API key, and hit <b>Connect</b>. This links this browser to your workspace — wait for it to show <b>“connected.”</b></p>
+            {freshKey ? (
+              <div className="xt-key">
+                <code className="xt-key-val">{freshKey.key}</code>
+                <button className="xt-key-copy" onClick={() => copyText(freshKey.key, toast)} title="Copy API key">
+                  <IcCopy /> Copy
+                </button>
+              </div>
+            ) : (
+              <div className="xt-key">
+                <button className="xt-key-copy" onClick={makeKey} disabled={busy}>
+                  {busy ? 'Creating…' : 'Create an API key'}
+                </button>
+                <a className="xt-key-link" href="#/api">Manage keys</a>
+              </div>
+            )}
+            {freshKey && <p className="xt-key-note">Copy it now — keys are shown only once. Manage or revoke keys on the <a href="#/api">API keys</a> page.</p>}
           </div>
         </li>
       </ol>
@@ -100,6 +112,10 @@ export default function Extension() {
         .xt-key-copy:hover{filter:brightness(1.05);transform:translateY(-1px)}
         .xt-key-copy:disabled{opacity:.5;cursor:not-allowed;transform:none;filter:none}
         .xt-key-copy svg{width:15px;height:15px}
+        .xt-key-copy:not(:has(svg)){height:40px}
+        .xt-key-link{display:inline-flex;align-items:center;padding:0 6px;font-size:13px;font-weight:600;color:var(--brand)}
+        .xt-key-note{margin-top:8px !important;font-size:12px !important;color:var(--text-faint) !important}
+        .xt-key-note a{color:var(--brand);font-weight:600}
 
         .xt-note{display:flex;gap:11px;align-items:flex-start;margin-top:18px;padding:13px 16px;border-radius:var(--radius-lg);background:var(--accent-soft);border:1px solid var(--accent-line);font-size:12.5px;line-height:1.55;color:var(--text-muted)}
         .xt-note b{color:var(--text)}

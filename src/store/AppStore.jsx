@@ -7,17 +7,9 @@ import {
   useMemo,
   useRef,
 } from 'react'
-import { api, AuthError, SCRAPER_HOSTS, getSavedKey, setSavedKey } from '../lib/api.js'
+import { api, AuthError, SCRAPER_HOSTS } from '../lib/api.js'
 import { subscribeLocalExtension } from '../lib/extBridge.js'
 import { useToast } from './ToastProvider.jsx'
-
-// SHA-256 hex of a string. Used to compare THIS account's login key with the extension's key
-// (the extension reports only its key's HASH) to flag an extension signed in under a DIFFERENT
-// Coldcast account — reliably, and without either raw key crossing the page boundary.
-async function sha256hex(str) {
-  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(str)))
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  AppStore — the authenticated app's shared state:
@@ -139,7 +131,13 @@ export function AppProvider({ initialMe, onLogout, children }) {
   const [activeProfileId, setActiveProfileId] = useState(null)
   const [connectorOnline, setConnectorOnline] = useState(false)
   const [statusLoaded, setStatusLoaded] = useState(false) // first agentStatus poll returned (avoids flashing "different account" before profiles load)
-  const [accountKeyHash, setAccountKeyHash] = useState('') // sha256 of THIS account's login key — compared with the extension's reported key hash
+  // This account's extension API keys (metadata from Core — never the raw keys). Each carries
+  // its SHA-256 keyHash, compared with the hash the extension reports. null = not loaded yet.
+  const [apiKeys, setApiKeys] = useState(null)
+  const [apiKeysMax, setApiKeysMax] = useState(10)
+  // The key created in THIS page view, kept in memory only so the setup guide / API keys page
+  // can still show it for copying. Never persisted; gone on reload (by design).
+  const [freshKey, setFreshKey] = useState(null) // { id, key }
   // Scrape wallet — prepaid credit model, read straight from Core (refreshCredits). Seed
   // from the login `me` snapshot so the header paints the right number with no zero-flash.
   const [usage, setUsage] = useState(() => {
@@ -774,17 +772,20 @@ export function AppProvider({ initialMe, onLogout, children }) {
   // ── THIS browser's extension (dashboard bridge messages) ───────────────
   useEffect(() => subscribeLocalExtension(setLocalExt), [])
 
-  // ── Hash THIS account's login key once, so we can detect an extension signed in
-  //    under a DIFFERENT account (its reported key hash won't match ours). getSavedKey()
-  //    is set at login; fetch it via api.me() if the cache is cold. ──
+  // ── This account's API keys — for the API keys page, the setup guide, and to detect an
+  //    extension signed in under a DIFFERENT account (its reported key hash won't be one of
+  //    ours). Refetched when the extension's key changes so a just-pasted key is recognised. ──
+  const refreshKeys = useCallback(async () => {
+    const d = await guarded(() => api.listKeys())
+    if (d && Array.isArray(d.keys)) {
+      setApiKeys(d.keys)
+      if (d.max) setApiKeysMax(d.max)
+    }
+    return d
+  }, [guarded])
   useEffect(() => {
-    let alive = true
-    const compute = (k) => { if (k) sha256hex(String(k).trim()).then((h) => { if (alive) setAccountKeyHash(h) }).catch(() => {}) }
-    const cached = getSavedKey()
-    if (cached) compute(cached)
-    else api.me().then((d) => { if (d?.key) { setSavedKey(d.key); compute(d.key) } }).catch(() => {})
-    return () => { alive = false }
-  }, [])
+    refreshKeys().catch(() => {})
+  }, [refreshKeys, localExt.keyHash])
 
   // ── session countdown (decrement once per second) ──────────────────────
   useEffect(() => {
@@ -1067,13 +1068,13 @@ export function AppProvider({ initialMe, onLogout, children }) {
   const localProfileServerOnline = !!localExt.profileId && profiles.some((p) => p.id === localExt.profileId && p.online)
 
   // "Connected as a different account". RELIABLE signal: the extension reports its key's
-  // HASH (never the raw key); if it differs from OUR logged-in account key's hash, the
-  // extension is signed in under another Coldcast account. This replaces the old
+  // HASH (never the raw key); if it isn't the hash of one of THIS account's API keys, the
+  // extension is signed in under another Coldcast account (or with a revoked / old key). This replaces the old
   // profileId-ownership check, which gave FALSE NEGATIVES — the machine profileId is reused
   // across accounts, so a profile this account once owned stays in its list and the mismatch
   // went undetected (green "Connected" everywhere). The profileId check remains only as a
   // fallback for older extensions that don't report a key hash yet.
-  const keyMismatch = !!(accountKeyHash && localExt.keyHash && accountKeyHash !== localExt.keyHash)
+  const keyMismatch = !!(apiKeys && localExt.keyHash && !apiKeys.some((k) => k.keyHash === localExt.keyHash))
   const localAccountMismatch = keyMismatch
     ? !!localExt.installed   // a different key = a different account (whether or not it's fully connected)
     : !!(localExt.installed && localExt.connected && localExt.profileId && statusLoaded && !localProfileOwned)
@@ -1260,8 +1261,23 @@ export function AppProvider({ initialMe, onLogout, children }) {
       return d
     },
 
-    // api key
-    saveKey: (key) => guarded(() => api.saveKey(key)),
+    // extension API keys
+    apiKeys,
+    apiKeysMax,
+    freshKey,
+    refreshKeys,
+    createKey: async (name) => {
+      const d = await guarded(() => api.createKey(name))
+      if (d && d.key) setFreshKey({ id: d.apiKey.id, key: d.key })
+      await refreshKeys().catch(() => {})
+      return d
+    },
+    revokeKey: async (id) => {
+      const d = await guarded(() => api.revokeKey(id))
+      setFreshKey((f) => (f && f.id === id ? null : f))
+      await refreshKeys().catch(() => {})
+      return d
+    },
     refreshMe,   // the polled account refresh (defined above) — single source of truth
   }
 

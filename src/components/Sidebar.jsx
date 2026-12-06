@@ -37,7 +37,7 @@ const FOOTER = [
 
 export default function Sidebar({ route, nav }) {
   const { me, jobs, companyJobs, apolloFreeJobs, zoominfoJobs, lisearchJobs, postJobs, enricherJobs, domainJobs } = useApp()
-  const username = me?.user?.username || 'Account'
+  const username = me?.user?.name || me?.user?.email || me?.user?.username || 'Account'
   // secondsLeft === null → time-expiry disabled (pay-as-you-go); show just the plan, no countdown.
   const noExpiry = me?.secondsLeft == null
   const secondsLeft = me?.secondsLeft ?? 0

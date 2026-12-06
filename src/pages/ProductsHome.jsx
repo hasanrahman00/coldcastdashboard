@@ -63,7 +63,7 @@ export default function ProductsHome({ nav }) {
     postJobs, enricherJobs, domainJobs, browserConnected,
   } = useApp()
 
-  const name = me?.user?.username || 'there'
+  const name = (me?.user?.name || '').trim().split(/\s+/)[0] || me?.user?.username || 'there'
   const hour = new Date().getHours()
   const partOfDay = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const greet = hour < 5 ? `Working late, ${name}?` : `${partOfDay}, ${name}.`
