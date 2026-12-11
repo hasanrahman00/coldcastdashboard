@@ -29,13 +29,14 @@ export default function LeadsTable({ leads, selected, onToggle, onToggleAll, has
             <th>Name</th>
             <th>Title</th>
             <th>Company</th>
+            <th>Email domain</th>
             <th>Location</th>
             <th>Degree</th>
           </tr>
         </thead>
         <tbody>
           {leads.length === 0 && (
-            <tr><td colSpan={6} className="dp-empty">{loading ? 'Loading…' : empty || 'No leads yet.'}</td></tr>
+            <tr><td colSpan={7} className="dp-empty">{loading ? 'Loading…' : empty || 'No leads yet.'}</td></tr>
           )}
           {leads.map((l) => (
             <tr key={l.id} className={selected.has(l.id) ? 'sel' : ''}>
@@ -43,6 +44,7 @@ export default function LeadsTable({ leads, selected, onToggle, onToggleAll, has
               <td><Person l={l} /></td>
               <td><div className="dp-clip" title={l.title || ''}>{l.title || '—'}</div></td>
               <td><div className="dp-clip" title={l.companyName || ''}>{l.companyName || '—'}</div></td>
+              <td className={l.emailDomain ? '' : 'dp-muted'} data-testid="email-domain">{l.emailDomain ? <span className="dp-domain">@{l.emailDomain}</span> : '—'}</td>
               <td><div className="dp-clip" title={place(l)}>{place(l) || '—'}</div></td>
               <td className="dp-muted">{(l.view && l.view.degree) || '—'}</td>
             </tr>

@@ -2,8 +2,16 @@ import { useState, useEffect, useCallback } from 'react'
 import { admin, setAdminPassword } from '../lib/api.js'
 import { useToast } from '../store/ToastProvider.jsx'
 import { IconLogo, IconKeyOutline, IconTrash, IconSignout } from '../lib/icons.jsx'
+import { DATA_PLATFORM } from '../lib/platform.js'
+import { forgetAdminDataToken } from '../lib/adminData.js'
+import Enrichment from './admin/Enrichment.jsx'
 
 const PW_KEY = 'cc_admin_pw'
+const TAB_KEY = 'cc_admin_tab'
+// Provider logins and proxies (the data server's enrichment) come with the new data platform.
+const TABS = DATA_PLATFORM
+  ? [{ id: 'users', label: 'Users' }, { id: 'logins', label: 'Provider logins' }, { id: 'proxies', label: 'Proxies' }]
+  : [{ id: 'users', label: 'Users' }]
 const fmtDate = (s) => (s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—')
 
 function statusOf(u) {
@@ -86,6 +94,11 @@ export default function Admin() {
   const [proxyTest, setProxyTest] = useState(null)
   const [testing, setTesting] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [tab, setTabState] = useState(() => {
+    const t = sessionStorage.getItem(TAB_KEY)
+    return TABS.some((x) => x.id === t) ? t : 'users'
+  })
+  const setTab = (t) => { setTabState(t); sessionStorage.setItem(TAB_KEY, t) }
   const toast = useToast()
 
   // End-to-end: lease a proxy like the scraper does, prove egress, release.
@@ -145,11 +158,12 @@ export default function Admin() {
   const lock = () => {
     sessionStorage.removeItem(PW_KEY)
     setAdminPassword('')
+    forgetAdminDataToken()
     setAuthed(false)
     setUsers([])
   }
 
-  const onUnlock = async () => { setAuthed(true); await refresh() }
+  const onUnlock = async () => { forgetAdminDataToken(); setAuthed(true); await refresh() }
 
   // actions
   const remove = async (u) => {
@@ -197,6 +211,14 @@ export default function Admin() {
 
       <main className="mn">
         <div className="cnt">
+          {TABS.length > 1 && (
+            <div className="adm-tabs" role="tablist">
+              {TABS.map((t) => (
+                <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setTab(t.id)}>{t.label}</button>
+              ))}
+            </div>
+          )}
+          {tab !== 'users' ? <Enrichment tab={tab} /> : <>
           {proxy && proxy.shortage > 0 && (
             <div className="proxy-alert">
               <span className="proxy-alert-ic">⚠</span>
@@ -284,6 +306,7 @@ export default function Admin() {
               </div>
             )}
           </div>
+          </>}
         </div>
       </main>
       <AdminStyles />
@@ -325,6 +348,10 @@ function AdminStyles() {
       .proxy-ok{font-size:12.5px;color:var(--text-muted);background:var(--bg-elev-2);border:1px solid var(--border);border-radius:10px;padding:9px 14px;margin-bottom:16px}
       .proxy-test{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:-6px 0 16px}
       .proxy-test-r{font-size:12px;color:var(--text-muted);font-family:var(--mono)}
+      .adm-tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:18px}
+      .adm-tabs button{background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;padding:9px 14px;font:inherit;font-size:13.5px;font-weight:650;color:var(--text-muted);cursor:pointer}
+      .adm-tabs button:hover{color:var(--text)}
+      .adm-tabs button.on{color:var(--brand);border-bottom-color:var(--brand)}
     `}</style>
   )
 }
