@@ -2,13 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../store/AppStore.jsx'
 import { IconLogo, IconSearch, IconChevronDown } from '../lib/icons.jsx'
 import { NavIcon } from '../lib/navicons.jsx'
+import { DATA_PLATFORM } from '../lib/platform.js'
 
 // Nav model. `route` is the real Dashboard.jsx route; a `placeholder` item has no page yet
 // (it parks on 'home' and shows a "Soon" badge).
 const PRIMARY = [
   { key: 'dashboard', route: 'home', label: 'Dashboard' },
   { key: 'workbench', route: 'home', label: 'Workbench', placeholder: true },
-  { key: 'leads', route: 'home', label: 'Leads', placeholder: true },
+  DATA_PLATFORM
+    ? { key: 'leads', route: 'leads', label: 'Lists' }
+    : { key: 'leads', route: 'home', label: 'Leads', placeholder: true },
 ]
 const GROUPS = [
   {
@@ -40,7 +43,7 @@ const GROUPS = [
 // "Done-for-you" lights up on the services hub AND any individual service page it links to.
 const SVC_FAMILY = new Set(['services', 'sndeal', 'prospectteam', 'coldinfra', 'requestfeature', 'playbook'])
 const FOOTER = [
-  { key: 'ext', route: 'ext', label: 'Extension' },
+  { key: 'ext', route: 'ext', label: DATA_PLATFORM ? 'Browsers' : 'Extension' },
   { key: 'billing', route: 'billing', label: 'Billing' },
   { key: 'settings', route: 'set', label: 'Settings' },
 ]
@@ -67,7 +70,7 @@ export default function Sidebar({ route, nav }) {
       : `Pay as you go · ${daysLeft} day${daysLeft === 1 ? '' : 's'} left`
 
   const counts = {
-    salesnav: (jobs || []).length, company: (companyJobs || []).length,
+    salesnav: DATA_PLATFORM ? 0 : (jobs || []).length, company: (companyJobs || []).length,
     lisearch: (lisearchJobs || []).length, post: (postJobs || []).length,
     linkedin: (enricherJobs || []).length, domain: (domainJobs || []).length,
   }
@@ -105,7 +108,9 @@ export default function Sidebar({ route, nav }) {
     else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
   }
 
-  const isOn = (it) => (it.key === 'doneforyou' ? SVC_FAMILY.has(route) : route === it.route && !it.placeholder)
+  const isOn = (it) => (it.key === 'doneforyou'
+    ? SVC_FAMILY.has(route)
+    : (route === it.route || (it.key === 'ext' && route === 'connect')) && !it.placeholder)
 
   const item = (it) => {
     const on = isOn(it)

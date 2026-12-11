@@ -126,10 +126,14 @@ async function request(path, opts = {}) {
 }
 
 // Error carrying the server's machine-readable `code` (e.g. EMAIL_NOT_VERIFIED) + status.
+// Core answers { error: 'msg', code? } on most routes and { error: { code, message } } on
+// the newer ones (/api/devices*, /api/data/token): read both.
 function httpError(res, data) {
-  const err = new Error((data && data.error) || `Request failed (${res.status})`)
+  const e = data && data.error
+  const nested = !!e && typeof e === 'object'
+  const err = new Error((nested ? e.message : e) || `Request failed (${res.status})`)
   err.status = res.status
-  err.code = (data && data.code) || ''
+  err.code = (nested ? e.code : data && data.code) || ''
   err.data = data
   return err
 }
@@ -214,6 +218,15 @@ export const api = {
       /* ignore */
     }
   },
+
+  // ── connected browsers + the data server's token (Core) ───────────────
+  // The Connect button: a one-time code bound to the extension's challenge → { code, expiresAt }.
+  linkDevice: (challenge) => postJson('/api/devices/link', { challenge }, { base: CORE_BASE }),
+  // → { devices: [{ id, name, browser, platform, extVersion, createdAt, lastSeenAt, linkedin }] }
+  devices: () => asJson('/api/devices', { base: CORE_BASE }),
+  removeDevice: (id) => del(`/api/devices/${encodeURIComponent(id)}`, { base: CORE_BASE }),
+  // A short-lived token for the data server → { token, expiresAt (ms), dataUrl }.
+  dataToken: () => postJson('/api/data/token', {}, { base: CORE_BASE }),
 
   // ── config ─────────────────────────────────────────────────────────────
   uiConfig: () => asJson('/api/ui-config'),

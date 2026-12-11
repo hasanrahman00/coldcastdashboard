@@ -2,6 +2,9 @@ import { useState, useRef, useEffect } from 'react'
 import { useApp } from '../store/AppStore.jsx'
 import { useToast } from '../store/ToastProvider.jsx'
 import { getProduct } from '../lib/products.js'
+import { DATA_PLATFORM } from '../lib/platform.js'
+import { useExtension } from '../lib/useExtension.js'
+import { STATUS } from '../lib/extension.js'
 import { waLink } from '../lib/whatsapp.js'
 import { IconKeyOutline, IconSignout, IconWhatsApp } from '../lib/icons.jsx'
 
@@ -25,6 +28,7 @@ const PAGE_NAMES = {
   sndeal: 'Sales Nav Deal', prospectteam: 'Hire Prospect Team', coldinfra: 'Cold Infrastructure',
   requestfeature: 'Request Feature', playbook: 'Free Playbook',
 }
+if (DATA_PLATFORM) Object.assign(PAGE_NAMES, { ext: 'Browsers', connect: 'Browsers', leads: 'Lists' })
 const pageName = (route) => PAGE_NAMES[route] || getProduct(route)?.navLabel || getProduct(route)?.label || 'Dashboard'
 
 function fmtTtl(secs) {
@@ -88,10 +92,18 @@ export default function Topbar({ route, nav, onLogout, onGuide }) {
   const daysLeft = secondsLeft > 0 ? Math.ceil(secondsLeft / 86400) : 0
   const lowDays = daysLeft > 0 && daysLeft <= 3
 
+  // The data platform: the v0.6 extension's own status for this browser.
+  const ext = useExtension(DATA_PLATFORM)
+  const extOther = !!(ext && ext.connected && ext.account?.uid && me?.user?.id && ext.account.uid !== me.user.id)
+  const mismatch = DATA_PLATFORM ? extOther : localAccountMismatch
   const connText = expired ? 'Expired'
-    : localAccountMismatch ? 'Different account'
-    : browserConnected ? 'Connected' : 'Not connected'
-  const connLive = browserConnected && !localAccountMismatch && !expired
+    : mismatch ? 'Different account'
+    : DATA_PLATFORM
+      ? (ext === undefined ? '…' : !ext ? 'No extension' : !ext.connected ? 'Not connected' : (STATUS[ext.status] || STATUS.connecting).label)
+      : browserConnected ? 'Connected' : 'Not connected'
+  const connLive = !expired && !mismatch && (DATA_PLATFORM
+    ? !!ext && (ext.status === 'ready' || ext.status === 'working')
+    : browserConnected)
 
   return (
     <header className="topbar">
@@ -118,11 +130,11 @@ export default function Topbar({ route, nav, onLogout, onGuide }) {
       </div>
 
       <button
-        className={'tb-conn' + ((expired || localAccountMismatch) ? ' mismatch' : '')}
-        onClick={() => nav('set')}
+        className={'tb-conn' + ((expired || mismatch) ? ' mismatch' : '')}
+        onClick={() => nav(DATA_PLATFORM ? 'ext' : 'set')}
         title={expired ? 'Account expired — renew to run jobs.'
-          : localAccountMismatch ? 'This browser’s extension is signed in with a different Coldcast account.'
-          : `${connText} · manage extensions`}
+          : mismatch ? 'This browser’s extension is signed in with a different Coldcast account.'
+          : `${connText} · ${DATA_PLATFORM ? 'manage browsers' : 'manage extensions'}`}
         aria-label={`Extensions: ${connText}`}
       >
         <span className={'d' + (connLive ? '' : ' off')} />

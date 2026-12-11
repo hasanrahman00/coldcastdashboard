@@ -6,6 +6,7 @@ import Login from './pages/Login.jsx'
 import Dashboard from './components/Dashboard.jsx'
 import Admin from './pages/Admin.jsx'
 import AuthAction from './pages/AuthAction.jsx'
+import { DATA_PLATFORM } from './lib/platform.js'
 import { Crisp } from 'crisp-sdk-web'
 
 // Crisp live chat — same website ID (shared inbox) as the marketing site. This is a
@@ -14,6 +15,7 @@ const CRISP_WEBSITE_ID = '71962233-1845-425d-b872-a0d6ec4c4658'
 
 // Public sign-in screens (see pages/Login.jsx).
 const AUTH_ROUTES = ['login', 'signup', 'forgot', 'verify-email']
+const AFTER_LOGIN = 'cc_after_login'
 
 // Boot splash while we validate a stored token.
 function BootSplash() {
@@ -110,7 +112,12 @@ export default function App() {
     // Fresh login → clear any prior "I'll finish later" so the setup guide greets
     // new (not-yet-connected) users again. Already-connected browsers self-suppress.
     sessionStorage.removeItem('cc_guide_dismissed')
-    window.location.hash = '#/salesnav'
+    // Back to the page that sent them to sign in (the extension's Save button and
+    // its after-install page link straight into the app).
+    const next = (DATA_PLATFORM && sessionStorage.getItem(AFTER_LOGIN)) || 'salesnav'
+    sessionStorage.removeItem(AFTER_LOGIN)
+    window.location.hash = '#/' + next
+    setHashRoute(next) // now, not on 'hashchange': else the signed-in render still sees #/login and bounces
   }, [])
 
   const handleLogout = useCallback(() => {
@@ -128,11 +135,12 @@ export default function App() {
     if (routeName === 'trial') {
       window.location.hash = me ? '#/salesnav' : '#/signup'
     } else if (!me && !isAuthScreen) {
+      if (DATA_PLATFORM && routeName) sessionStorage.setItem(AFTER_LOGIN, hashRoute)
       window.location.hash = '#/login'
     } else if (me && isAuthScreen) {
       window.location.hash = '#/salesnav'
     }
-  }, [booted, me, isAdmin, isAuthAction, isAuthScreen, routeName])
+  }, [booted, me, isAdmin, isAuthAction, isAuthScreen, routeName]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <ToastProvider>
