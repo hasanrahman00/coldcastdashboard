@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Modal from '../../components/Modal.jsx'
 import { useToast } from '../../store/ToastProvider.jsx'
 import { adminData } from '../../lib/adminData.js'
-import { IconGlobe, IconKeyOutline, IconPlus, IconTrash, IconRetry, IconWarn } from '../../lib/icons.jsx'
+import { IconGlobe, IconKeyOutline, IconPlus, IconTrash, IconRetry, IconWarn, IconUpload } from '../../lib/icons.jsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Enrichment on the Admin page: the provider logins (Lusha, ContactOut,
@@ -268,19 +268,13 @@ function Logins({ accounts, proxies, sealing, refresh }) {
 function LoginModal({ open, onClose, account, proxies, onSaved }) {
   const toast = useToast()
   const [provider, setProvider] = useState('lusha')
-  const [label, setLabel] = useState('')
   const [login, setLogin] = useState('')
-  const [proxyId, setProxyId] = useState('auto')
-  const [perMinute, setPerMinute] = useState('10')
-  const [perDay, setPerDay] = useState('1000')
-  const [linkedinId, setLinkedinId] = useState('')
   const [busy, setBusy] = useState(false)
   const [warnings, setWarnings] = useState(null)
 
   useEffect(() => {
     if (!open) return
-    setProvider(account ? account.provider : 'lusha'); setLabel(''); setLogin(''); setProxyId('auto')
-    setPerMinute('10'); setPerDay('1000'); setLinkedinId(''); setWarnings(null); setBusy(false)
+    setProvider(account ? account.provider : 'lusha'); setLogin(''); setWarnings(null); setBusy(false)
   }, [open, account])
 
   const prov = account ? account.provider : provider
@@ -296,12 +290,8 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
       if (account) {
         r = await adminData.replaceLogin(account.id, login)
       } else {
-        const payload = { provider, login, proxyId: proxyId === 'none' ? null : proxyId }
-        if (label.trim()) payload.label = label.trim()
-        if (perMinute !== '') payload.perMinute = Number(perMinute)
-        if (perDay !== '') payload.perDay = Number(perDay)
-        if (provider === 'salesql' && linkedinId.trim()) payload.linkedinId = linkedinId.trim()
-        r = await adminData.createAccount(payload)
+        // Just the login: it gets a free proxy (or the next one uploaded) and the default limits.
+        r = await adminData.createAccount({ provider, login })
       }
       setLogin('')   // don't keep the secret around
       onSaved()
@@ -333,7 +323,7 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
             <label className="adm-l">Provider</label>
             <div className="en-seg" role="radiogroup" aria-label="Provider">
               {PROVIDERS.map((p) => (
-                <button type="button" key={p.id} role="radio" aria-checked={provider === p.id} className={provider === p.id ? 'on' : ''} onClick={() => { setProvider(p.id); setProxyId('auto') }}>{p.name}</button>
+                <button type="button" key={p.id} role="radio" aria-checked={provider === p.id} className={provider === p.id ? 'on' : ''} onClick={() => setProvider(p.id)}>{p.name}</button>
               ))}
             </div>
           </div>
@@ -346,33 +336,10 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
           <div className="en-note">Sent once over HTTPS and sealed for Server 2; it can't be shown again. Paste it only here, never in a chat or an email.</div>
         </div>
         {!account && (
-          <div className="en-grid">
-            <div>
-              <label className="adm-l" htmlFor="en-label">Name <span className="en-opt">(optional)</span></label>
-              <input id="en-label" className="adm-inp" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={`${providerName(provider)} team 1`} maxLength={80} />
-            </div>
-            <div>
-              <label className="adm-l" htmlFor="en-proxy">Proxy</label>
-              <select id="en-proxy" className="adm-inp" value={proxyId} onChange={(e) => setProxyId(e.target.value)}>
-                <option value="auto">{free.length ? `A free one (${free.length} left)` : 'A free one (none left)'}</option>
-                {free.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                <option value="none">No proxy</option>
-              </select>
-            </div>
-            <div>
-              <label className="adm-l" htmlFor="en-pm">Calls per minute</label>
-              <input id="en-pm" className="adm-inp" type="number" min={1} max={600} value={perMinute} onChange={(e) => setPerMinute(e.target.value)} />
-            </div>
-            <div>
-              <label className="adm-l" htmlFor="en-pd">Calls per day</label>
-              <input id="en-pd" className="adm-inp" type="number" min={1} max={100000} value={perDay} onChange={(e) => setPerDay(e.target.value)} />
-            </div>
-            {provider === 'salesql' && (
-              <div className="en-span">
-                <label className="adm-l" htmlFor="en-li">LinkedIn member id <span className="en-opt">(optional, digits)</span></label>
-                <input id="en-li" className="adm-inp" inputMode="numeric" value={linkedinId} onChange={(e) => setLinkedinId(e.target.value.replace(/\D/g, ''))} />
-              </div>
-            )}
+          <div className="en-note en-proxynote" data-testid="login-proxy-note">
+            {free.length
+              ? `It gets one of the ${free.length} free ${free.length === 1 ? 'proxy' : 'proxies'} automatically.`
+              : 'No free proxy yet: it gets the next one you upload, and waits until then.'}
           </div>
         )}
         <div className="en-foot">
@@ -385,26 +352,60 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
 }
 
 // ── proxies ──────────────────────────────────────────────────────────────────
+// The lines the server reads (it skips blank lines and # comments), with their
+// line numbers in what was pasted or uploaded: the server numbers only these.
+function proxyLines(text) {
+  const out = []
+  String(text || '').split(/\r?\n/).forEach((l, i) => {
+    const t = l.trim()
+    if (t && !t.startsWith('#')) out.push({ n: i + 1, text: l })
+  })
+  return out
+}
+const MAX_FILE = 256 * 1024   // the data server reads at most this much per request
+
 function Proxies({ proxies, sealing, refresh }) {
   const toast = useToast()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const fileInput = useRef(null)
 
-  const add = async (e) => {
-    e.preventDefault()
-    if (!text.trim()) return toast('Paste one proxy per line', 'err')
+  // Sends a list (pasted, or a file's contents). Lines that can't be read come
+  // back with their own line numbers; when pasted, only those stay in the box.
+  const submit = async (list, file) => {
+    const lines = proxyLines(list)
+    if (!lines.length) return toast(file ? `${file} has no proxies in it` : 'Paste one proxy per line', 'err')
     setBusy(true); setResult(null)
     try {
-      const r = await adminData.addProxies(text)
-      setResult(r)
-      // Keep only the lines that could not be read, so they can be fixed.
-      const bad = new Set((r.errors || []).map((x) => x.line))
-      setText(text.split(/\r?\n/).filter((_, i) => bad.has(i + 1)).join('\n'))
+      const r = await adminData.addProxies(list)
+      const errors = (r.errors || []).map((x) => ({ ...x, line: (lines[x.line - 1] || { n: x.line }).n }))
+      setResult({ ...r, errors, file })
+      if (!file) {
+        const bad = new Set(errors.map((x) => x.line))
+        setText(lines.filter((l) => bad.has(l.n)).map((l) => l.text).join('\n'))
+      }
       toast(`${r.added} ${r.added === 1 ? 'proxy' : 'proxies'} added`, r.added ? 'ok' : 'err')
       refresh()
     } catch (err) { toast(err.message, 'err') } finally { setBusy(false) }
   }
+  const add = (e) => { e.preventDefault(); submit(text, null) }
+
+  // A .txt file (e.g. Webshare's download): read here, sent like a paste.
+  const upload = async (f) => {
+    if (!f || busy || !sealing) return
+    if (f.size > MAX_FILE) return toast(`${f.name} is too big: at most 256 KB (about 2,000 proxies) at a time`, 'err')
+    if (f.type && !/^text\/|^application\/(octet-stream|vnd\.ms-excel)$/.test(f.type) && !/\.(txt|csv|list)$/i.test(f.name)) {
+      return toast(`${f.name} isn't a text file: upload a .txt with one proxy per line`, 'err')
+    }
+    let content
+    try { content = await f.text() } catch { return toast(`Could not read ${f.name}`, 'err') }
+    await submit(content, f.name)
+  }
+  const onPick = (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ''; upload(f) }
+  const onDrop = (e) => { e.preventDefault(); setDragging(false); upload(e.dataTransfer.files && e.dataTransfer.files[0]) }
+  const onDrag = (e) => { e.preventDefault(); if (sealing && !busy) setDragging(e.type !== 'dragleave') }
   const toggle = async (p) => {
     const on = p.status !== 'ok'
     try { await adminData.setProxyEnabled(p.id, on); toast(on ? 'Proxy switched on' : 'Proxy switched off', 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
@@ -422,6 +423,17 @@ function Proxies({ proxies, sealing, refresh }) {
         <h3>Proxies <span className="en-count">({proxies.length})</span></h3>
       </div>
       <p>One login per proxy, so each login always comes from the same address. Use residential or static proxies; SalesQL needs http or https.</p>
+      <div className={`en-drop${dragging ? ' on' : ''}${!sealing || busy ? ' off' : ''}`} data-testid="proxy-drop"
+        onDragEnter={onDrag} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}>
+        <IconUpload />
+        <div>
+          <b>{busy ? 'Uploading…' : 'Drop a proxy list here'}</b>
+          <span>A .txt file with one proxy per line, like Webshare's download (up to 2,000)</span>
+        </div>
+        <button type="button" className="btn btn-g btn-sm" onClick={() => fileInput.current && fileInput.current.click()} disabled={busy || !sealing}>Choose file</button>
+        <input ref={fileInput} type="file" accept=".txt,.csv,.list,text/plain" onChange={onPick} hidden aria-label="Proxy list file" />
+      </div>
+      <div className="en-or"><span>or paste them</span></div>
       <form onSubmit={add} className="en-form en-addproxy" autoComplete="off">
         <textarea className="adm-inp en-secret" rows={4} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} disabled={!sealing}
           placeholder={'One per line:\nuser:pass@host:port\nhost:port:user:pass\nsocks5://user:pass@host:port'} aria-label="Proxies, one per line" data-lpignore="true" />
@@ -431,7 +443,7 @@ function Proxies({ proxies, sealing, refresh }) {
         </div>
         {result && (
           <div className="en-result" data-testid="proxy-result">
-            {result.added} added{result.duplicates ? `, ${result.duplicates} already there` : ''}{result.assigned ? `, ${result.assigned} given to logins` : ''}.
+            {result.file && <>From <b>{result.file}</b>: </>}{result.added} added{result.duplicates ? `, ${result.duplicates} already there` : ''}{result.assigned ? `, ${result.assigned} given to logins` : ''}.
             {result.errors && result.errors.length > 0 && (
               <ul>{result.errors.map((x) => <li key={x.line}>Line {x.line}: {x.reason}</li>)}</ul>
             )}
@@ -502,6 +514,15 @@ function EnrichmentStyles() {
       .en-stat-s{font-size:12px;color:var(--text-muted)}
       .en-form{display:flex;flex-direction:column;gap:14px}
       .en-addproxy{margin-bottom:8px}
+      .en-drop{display:flex;align-items:center;gap:14px;padding:16px 18px;border:1.5px dashed var(--border-strong);border-radius:12px;background:var(--bg-elev-1);transition:border-color .15s,background .15s}
+      .en-drop > svg{width:22px;height:22px;color:var(--brand);flex-shrink:0}
+      .en-drop > div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+      .en-drop b{font-size:13.5px;color:var(--text)}
+      .en-drop span{font-size:12px;color:var(--text-muted)}
+      .en-drop.on{border-color:var(--brand);background:var(--accent-soft)}
+      .en-drop.off{opacity:.6}
+      .en-or{display:flex;align-items:center;gap:10px;margin:12px 0;color:var(--text-faint);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px}
+      .en-or::before,.en-or::after{content:"";flex:1;height:1px;background:var(--border)}
       .adm-inp.en-secret{font-family:var(--mono);font-size:12px;line-height:1.55}
       .en-note{font-size:12px;color:var(--text-muted);line-height:1.5;margin-top:6px}
       .en-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
@@ -513,13 +534,10 @@ function EnrichmentStyles() {
       .en-seg button+button{border-left:1px solid var(--border-strong)}
       .en-seg button.on{background:var(--brand);color:#fff}
       .en-steps{margin:0;padding-left:20px;font-size:13px;line-height:1.7;color:var(--text-muted)}
-      .en-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-      .en-span{grid-column:1 / -1}
-      .en-opt{text-transform:none;letter-spacing:0;font-weight:500;color:var(--text-faint)}
+      .en-proxynote{margin:-4px 0 0;padding:9px 12px;border-radius:9px;background:var(--bg-elev-2)}
       .en-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
       .en-p{font-size:13.5px;color:var(--text);margin:0 0 10px}
       .en-warnings{margin:0 0 14px;padding-left:20px;font-size:13px;line-height:1.6;color:#b45309}
-      @media (max-width:640px){.en-grid{grid-template-columns:1fr}}
     `}</style>
   )
 }
