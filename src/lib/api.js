@@ -446,4 +446,6 @@ export const admin = {
   proxyStatus: () => adminReq('/api/proxy/status'),
   // End-to-end proxy self-test (acquire → prove egress IP → release) → { proxyId, exitIp, routed }.
   proxySelfTest: (userId) => adminReq('/api/proxy/self-test' + (userId ? `?userId=${encodeURIComponent(userId)}` : '')),
+  // A 10-minute token for the data server's /v1/admin/* (provider logins, proxies) → { token, expiresAt, dataUrl }.
+  dataToken: () => adminPost('/api/admin/data-token'),
 }
