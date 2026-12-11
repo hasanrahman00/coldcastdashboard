@@ -26,6 +26,10 @@ import HireProspectTeam from '../pages/services/HireProspectTeam.jsx'
 import ColdInfraSetup from '../pages/services/ColdInfraSetup.jsx'
 import RequestFeature from '../pages/services/RequestFeature.jsx'
 import FreePlaybook from '../pages/services/FreePlaybook.jsx'
+import { DATA_PLATFORM } from '../lib/platform.js'
+import Browsers from '../pages/data/Browsers.jsx'
+import SalesNavJobs from '../pages/data/SalesNavJobs.jsx'
+import Lists from '../pages/data/Lists.jsx'
 
 // Every route the logged-in app recognizes: the product tabs + the config pages +
 // the Services area. Anything else (typo, stale #/login, #/dash, bare hash) → home.
@@ -33,10 +37,12 @@ const VALID_ROUTES = new Set([
   ...PRODUCTS.map((p) => p.id),
   'home', 'set', 'setup', 'api', 'ext', 'services', 'billing',
   'prospectteam', 'coldinfra', 'requestfeature', 'playbook',
+  // The data platform: lists, and #/connect (the extension opens it after install).
+  ...(DATA_PLATFORM ? ['leads', 'connect'] : []),
 ])
 
 export default function Dashboard({ onLogout }) {
-  const [route, nav] = useHashRoute('home')
+  const [route, nav, query] = useHashRoute('home')
   const { localExt, me } = useApp()
 
   // First-run onboarding guide. It pops up for NEW users whose browser hasn't
@@ -57,6 +63,7 @@ export default function Dashboard({ onLogout }) {
   const autoTried = useRef(false)
   useEffect(() => {
     if (autoTried.current) return
+    if (DATA_PLATFORM) return // the old API-key guide; the Browsers page replaces it
     // Wait ~2.5s so the extension bridge can report before we decide — installed/
     // connected start "unknown", so this avoids a flash for already-connected users.
     const t = setTimeout(() => {
@@ -80,7 +87,10 @@ export default function Dashboard({ onLogout }) {
   }, [route, nav])
 
   let page
-  if (route === 'home') page = <ProductsHome nav={nav} />
+  if (DATA_PLATFORM && (route === 'ext' || route === 'connect')) page = <Browsers query={query} />
+  else if (DATA_PLATFORM && route === 'salesnav') page = <SalesNavJobs nav={nav} query={query} />
+  else if (DATA_PLATFORM && route === 'leads') page = <Lists nav={nav} query={query} />
+  else if (route === 'home') page = <ProductsHome nav={nav} />
   else if (route === 'services') page = <ServicesHome nav={nav} />
   else if (route === 'billing') page = <Billing />
   else if (route === 'set') page = <Settings />
