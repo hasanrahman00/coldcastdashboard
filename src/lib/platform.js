@@ -1,17 +1,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  The new data platform: the v0.6 extension (connected through Core, no API
-//  keys), jobs and leads on the data server, and lists.
-//
-//  Off until release: the extension README says to switch everything over
-//  together (Core's /api/ext/*, the data server and this dashboard). While off,
-//  the dashboard keeps the old Sales Navigator page and the API-key extension page.
-//    VITE_DATA_PLATFORM=on        turn the new pages on
-//    VITE_EXTENSION_ID=<id>       the Chrome extension id (externally_connectable)
+//  The data platform: the v0.6 extension (connected through Core, no API keys),
+//  jobs and leads on the data server, lists, and the Admin provider logins and
+//  proxies. This is the dashboard now, in every deployment, with no setting.
+//    VITE_DATA_PLATFORM=off       emergency only: bring back the old Sales
+//                                 Navigator page and the API-key extension page
+//    VITE_EXTENSION_ID=<id>       the Chrome extension id (default: the Web Store id,
+//                                 the same for everyone who installs from the store)
 //    VITE_EXT_STORE_URL=<url>     the Chrome Web Store listing
 // ─────────────────────────────────────────────────────────────────────────────
 
-const flag = String(import.meta.env.VITE_DATA_PLATFORM || '').toLowerCase()
-export const DATA_PLATFORM = flag === 'on' || flag === '1' || flag === 'true'
+const flag = String(import.meta.env.VITE_DATA_PLATFORM || 'on').trim().toLowerCase()
+export const DATA_PLATFORM = !['off', '0', 'false'].includes(flag)
 
 export const EXTENSION_ID = import.meta.env.VITE_EXTENSION_ID || 'bljolejpindiokpikdpalhofcbiphfoi'
 export const EXT_STORE_URL =
