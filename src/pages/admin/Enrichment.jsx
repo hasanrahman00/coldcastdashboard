@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import Modal from '../../components/Modal.jsx'
 import { useToast } from '../../store/ToastProvider.jsx'
 import { adminData } from '../../lib/adminData.js'
-import { IconGlobe, IconKeyOutline, IconPlus, IconTrash, IconRetry, IconWarn, IconUpload } from '../../lib/icons.jsx'
+import { IconGlobe, IconKeyOutline, IconPlus, IconTrash, IconRetry, IconWarn, IconUpload, IconLayers } from '../../lib/icons.jsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Enrichment on the Admin page: the provider logins (Lusha, ContactOut,
 //  SalesQL) and the proxies Server 2 uses to find each lead's email domain.
-//  Stored on the data server, sealed for Server 2; cookies, tokens and proxy
-//  passwords are never shown again once saved.
+//  Logins are grouped in browsers: one Nstbrowser profile on Server 2 with its
+//  own proxy, holding one login of each provider. Stored on the data server,
+//  sealed for Server 2; cookies, tokens and proxy passwords are never shown
+//  again once saved. Each login shows its provider account's email, so a
+//  signed-out one says which account to log in to again.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PROVIDERS = [
@@ -61,7 +64,7 @@ function stateOf(a) {
     case 'error': return { label: 'Error', tone: 'bad', hint: a.lastError || '' }
     case 'disabled': return { label: 'Off', tone: 'off', hint: 'Switched off here' }
     case 'no_login': return { label: 'No login', tone: 'off', hint: 'Use Replace login' }
-    case 'no_proxy': return { label: 'Needs a proxy', tone: 'warn', hint: 'Give it a proxy: each login is used only through its own' }
+    case 'no_proxy': return { label: 'Needs a proxy', tone: 'warn', hint: 'Its browser has no proxy yet: upload more or pick one' }
     default: return { label: a.state || '—', tone: 'off', hint: a.lastError || '' }
   }
 }
@@ -70,7 +73,17 @@ function proxyStateOf(p) {
   if (p.status === 'failing') return { label: 'Failing', tone: 'bad' }
   return { label: 'Off', tone: 'off' }
 }
-const canUse = (provider, p) => provider !== 'salesql' || p.scheme === 'http' || p.scheme === 'https'
+const httpProxy = (p) => p.scheme === 'http' || p.scheme === 'https'
+const browserName = (id) => `Browser ${id}`
+const who = (a) => a.email || a.label
+
+// Where a new login of `provider` goes, as the data server decides it: the
+// first browser without one of that provider (SalesQL: whose proxy is http(s)
+// or none yet), else a new browser.
+function placeFor(provider, browsers, accounts) {
+  return browsers.find((b) => !accounts.some((a) => a.browserId === b.id && a.provider === provider)
+    && (provider !== 'salesql' || !b.proxy || httpProxy(b.proxy))) || null
+}
 
 function Badge({ tone, children, title }) {
   return <span className={`en-badge ${tone}`} title={title || undefined}>{children}</span>
@@ -80,6 +93,7 @@ function Badge({ tone, children, title }) {
 function useEnrichment() {
   const [status, setStatus] = useState(null)
   const [accounts, setAccounts] = useState([])
+  const [browsers, setBrowsers] = useState([])
   const [proxies, setProxies] = useState([])
   const [error, setError] = useState('')
   const [loaded, setLoaded] = useState(false)
@@ -89,8 +103,8 @@ function useEnrichment() {
     if (busy.current) return
     busy.current = true
     try {
-      const [s, a, p] = await Promise.all([adminData.status(), adminData.accounts(), adminData.proxies()])
-      setStatus(s); setAccounts(a); setProxies(p); setError('')
+      const [s, l, p] = await Promise.all([adminData.status(), adminData.logins(), adminData.proxies()])
+      setStatus(s); setAccounts(l.accounts); setBrowsers(l.browsers); setProxies(p); setError('')
     } catch (e) {
       setError(e.message || 'Could not load the enrichment settings.')
     } finally {
@@ -107,12 +121,12 @@ function useEnrichment() {
     return () => { clearInterval(t); window.removeEventListener('focus', tick) }
   }, [refresh])
 
-  return { status, accounts, proxies, error, loaded, refresh }
+  return { status, accounts, browsers, proxies, error, loaded, refresh }
 }
 
 // ── the section ──────────────────────────────────────────────────────────────
 export default function Enrichment({ tab }) {
-  const { status, accounts, proxies, error, loaded, refresh } = useEnrichment()
+  const { status, accounts, browsers, proxies, error, loaded, refresh } = useEnrichment()
 
   if (!loaded) return <div className="sbox"><div className="profile-empty">Loading…</div><EnrichmentStyles /></div>
   if (error && !status) {
@@ -126,18 +140,18 @@ export default function Enrichment({ tab }) {
   }
   return (
     <>
-      <Overview status={status} accounts={accounts} proxies={proxies} />
+      <Overview status={status} accounts={accounts} browsers={browsers} proxies={proxies} />
       {tab === 'proxies'
-        ? <Proxies proxies={proxies} sealing={status?.sealing} refresh={refresh} />
-        : <Logins accounts={accounts} proxies={proxies} sealing={status?.sealing} refresh={refresh} />}
+        ? <Proxies proxies={proxies} accounts={accounts} sealing={status?.sealing} refresh={refresh} />
+        : <Logins accounts={accounts} browsers={browsers} proxies={proxies} sealing={status?.sealing} refresh={refresh} />}
       <EnrichmentStyles />
     </>
   )
 }
 
-function Overview({ status, accounts, proxies }) {
+function Overview({ status, accounts, browsers, proxies }) {
   const usable = PROVIDERS.map((p) => ({ ...p, n: accounts.filter((a) => a.provider === p.id && a.usable && a.state === 'ok').length }))
-  const free = proxies.filter((p) => p.status === 'ok' && !p.account).length
+  const free = proxies.filter((p) => p.status === 'ok' && !p.browser).length
   return (
     <>
       {status && !status.sealing && (
@@ -159,9 +173,9 @@ function Overview({ status, accounts, proxies }) {
           </div>
         ))}
         <div className="en-stat">
-          <span className="en-stat-k">Proxies</span>
-          <span className="en-stat-v">{free}</span>
-          <span className="en-stat-s">free of {proxies.length}</span>
+          <span className="en-stat-k">Browsers</span>
+          <span className="en-stat-v">{browsers.length}</span>
+          <span className="en-stat-s">{free} free {free === 1 ? 'proxy' : 'proxies'} of {proxies.length}</span>
         </div>
         <div className="en-stat">
           <span className="en-stat-k">Email domains</span>
@@ -173,131 +187,208 @@ function Overview({ status, accounts, proxies }) {
   )
 }
 
-// ── provider logins ──────────────────────────────────────────────────────────
-function Logins({ accounts, proxies, sealing, refresh }) {
+// ── browsers and their logins ────────────────────────────────────────────────
+function Logins({ accounts, browsers, proxies, sealing, refresh }) {
   const toast = useToast()
-  const [adding, setAdding] = useState(false)
+  const [adding, setAdding] = useState(null)        // { provider?, browserId? } while the Add modal is open
   const [replacing, setReplacing] = useState(null)
+  const signedOut = accounts.filter((a) => a.state === 'signed_out')
 
-  const setProxy = async (a, value) => {
+  const setProxy = async (b, value) => {
     try {
-      await adminData.updateAccount(a.id, { proxyId: value === '' ? null : value })
-      toast(value === '' ? 'Proxy taken away' : 'Proxy changed', 'ok')
+      await adminData.updateBrowser(b.id, { proxyId: value === '' ? null : value })
+      toast(value === '' ? `${browserName(b.id)} has no proxy now` : `${browserName(b.id)} uses another proxy`, 'ok')
       refresh()
     } catch (e) { toast(e.message, 'err') }
   }
   const toggle = async (a) => {
     try {
       await adminData.updateAccount(a.id, { enabled: !a.enabled })
-      toast(a.enabled ? `${a.label} switched off` : `${a.label} switched on`, 'ok')
+      toast(a.enabled ? `${who(a)} switched off` : `${who(a)} switched on`, 'ok')
       refresh()
     } catch (e) { toast(e.message, 'err') }
   }
   const remove = async (a) => {
-    if (!window.confirm(`Delete the login "${a.label}"? Its proxy becomes free. Server 2 stops using it within a minute.`)) return
+    if (!window.confirm(`Delete the ${providerName(a.provider)} login ${who(a)}? ${browserName(a.browserId)} keeps its proxy for the next ${providerName(a.provider)} login. Server 2 stops using it within a minute.`)) return
     try { await adminData.deleteAccount(a.id); toast('Login deleted', 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
+  }
+  const removeBrowser = async (b) => {
+    if (!window.confirm(`Remove ${browserName(b.id)}? It has no logins; its proxy becomes free.`)) return
+    try { await adminData.deleteBrowser(b.id); toast(`${browserName(b.id)} removed`, 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
   }
 
   return (
     <div className="sbox" data-testid="logins">
       <div className="sbox-h en-h">
         <div className="sbox-ic"><IconKeyOutline /></div>
-        <h3>Provider logins <span className="en-count">({accounts.length})</span></h3>
-        <button className="btn btn-p btn-sm en-h-btn" onClick={() => setAdding(true)} disabled={!sealing}><IconPlus /> Add login</button>
+        <h3>Browsers and logins <span className="en-count">({browsers.length} {browsers.length === 1 ? 'browser' : 'browsers'}, {accounts.length} {accounts.length === 1 ? 'login' : 'logins'})</span></h3>
+        <button className="btn btn-p btn-sm en-h-btn" onClick={() => setAdding({})} disabled={!sealing}><IconPlus /> Add login</button>
       </div>
       <p>
-        Each lead's email domain is asked of Lusha first, then ContactOut, then SalesQL, until one knows it.
-        Each login is used only through its own proxy, from its own browser profile on Server 2.
+        Each browser is one profile on Server 2 with its own proxy, holding one Lusha, one ContactOut and one SalesQL login.
+        A new login goes into the first browser without one of its provider. Each lead's email domain is asked of Lusha first,
+        then ContactOut, then SalesQL, until one knows it.
       </p>
-      {accounts.length === 0 ? (
-        <div className="profile-empty">No logins yet. Add the proxies first, then a login per provider account.</div>
-      ) : (
-        <div className="adm-table-wrap">
-          <table className="adm-table">
-            <thead>
-              <tr><th>Login</th><th>Provider</th><th>State</th><th>Proxy</th><th>Uploaded</th><th>Today</th><th className="adm-actions-h">Actions</th></tr>
-            </thead>
-            <tbody>
-              {accounts.map((a) => {
-                const st = stateOf(a)
-                const options = proxies.filter((p) => p.status === 'ok' && !p.account && canUse(a.provider, p))
-                return (
-                  <tr key={a.id} data-testid={`login-${a.id}`}>
-                    <td className="adm-name">{a.label}{a.label !== a.id && <div className="adm-sub">{a.id}</div>}</td>
-                    <td>{providerName(a.provider)}</td>
-                    <td>
-                      <Badge tone={st.tone} title={st.hint}>{st.label}</Badge>
-                      {st.tone === 'bad' && st.hint && <div className="adm-sub en-why">{st.hint}</div>}
-                    </td>
-                    <td>
-                      <select className="en-select" value={a.proxy ? a.proxy.id : ''} onChange={(e) => setProxy(a, e.target.value)} aria-label={`Proxy for ${a.label}`}>
-                        <option value="">No proxy</option>
-                        {a.proxy && <option value={a.proxy.id}>{a.proxy.label}{a.proxy.status !== 'ok' ? ` (${a.proxy.status})` : ''}</option>}
-                        {options.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                      </select>
-                    </td>
-                    <td>
-                      <div>{a.login.note || '—'}</div>
-                      <div className="adm-sub">
-                        {ago(a.login.updatedAt)}
-                        {a.provider !== 'salesql' && a.login.version > 0 && (a.login.inProfile ? ' · in its profile' : ' · not in its profile yet')}
-                      </div>
-                    </td>
-                    <td className="en-num">{(a.callsToday ?? 0).toLocaleString()} <span className="adm-sub">/ {a.perDay.toLocaleString()}</span></td>
-                    <td>
-                      <div className="adm-actions">
-                        <button className="btn btn-g btn-sm" onClick={() => setReplacing(a)} disabled={!sealing}>Replace login</button>
-                        <button className="btn btn-g btn-sm" onClick={() => toggle(a)}>{a.enabled ? 'Switch off' : 'Switch on'}</button>
-                        <button className="btn btn-d btn-sm" onClick={() => remove(a)} aria-label={`Delete ${a.label}`}><IconTrash /></button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+      {signedOut.length > 0 && (
+        <div className="en-alert bad" data-testid="signed-out">
+          <IconWarn />
+          <div>
+            <b>{signedOut.length === 1 ? 'This account is signed out' : `These ${signedOut.length} accounts are signed out`}:</b> log in to it again in your own browser, export the new cookies and use Replace login.
+            <ul className="en-out">
+              {signedOut.map((a) => (
+                <li key={a.id}>
+                  <b>{providerName(a.provider)}</b> · <span className="en-email">{who(a)}</span> <span className="adm-sub">({browserName(a.browserId)})</span>
+                  <button className="btn btn-g btn-sm" onClick={() => setReplacing(a)} disabled={!sealing}>Replace login</button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
       )}
-      <LoginModal open={adding} onClose={() => setAdding(false)} proxies={proxies} onSaved={refresh} />
-      <LoginModal open={!!replacing} account={replacing} onClose={() => setReplacing(null)} proxies={proxies} onSaved={refresh} />
+      {browsers.length === 0 ? (
+        <div className="profile-empty">No logins yet. Upload the proxies first, then add a login per provider account.</div>
+      ) : browsers.map((b) => (
+        <BrowserCard key={b.id} browser={b} accounts={accounts.filter((a) => a.browserId === b.id)} proxies={proxies} sealing={sealing}
+          onProxy={(v) => setProxy(b, v)} onAdd={(provider) => setAdding({ provider, browserId: b.id })} onReplace={setReplacing}
+          onToggle={toggle} onDelete={remove} onRemove={() => removeBrowser(b)} />
+      ))}
+      <LoginModal open={!!adding} preset={adding} onClose={() => setAdding(null)} accounts={accounts} browsers={browsers} proxies={proxies} onSaved={refresh} />
+      <LoginModal open={!!replacing} account={replacing} onClose={() => setReplacing(null)} accounts={accounts} browsers={browsers} proxies={proxies} onSaved={refresh} />
     </div>
   )
 }
 
-// Add a login, or replace the cookies / token of one (account given).
-function LoginModal({ open, onClose, account, proxies, onSaved }) {
+function BrowserCard({ browser: b, accounts, proxies, sealing, onProxy, onAdd, onReplace, onToggle, onDelete, onRemove }) {
+  const hasSalesql = accounts.some((a) => a.provider === 'salesql')
+  const options = proxies.filter((p) => p.status === 'ok' && !p.browser && (!hasSalesql || httpProxy(p)))
+  const proxyTone = !b.proxy ? 'warn' : b.proxy.status === 'ok' ? 'good' : 'bad'
+  return (
+    <div className="en-browser" data-testid={`browser-${b.id}`}>
+      <div className="en-browser-h">
+        <IconLayers />
+        <b>{browserName(b.id)}</b>
+        <span className={`en-dot ${proxyTone}`} title={!b.proxy ? 'No proxy: its logins wait' : `Proxy ${b.proxy.status}`} />
+        <select className="en-select" value={b.proxy ? b.proxy.id : ''} onChange={(e) => onProxy(e.target.value)} aria-label={`Proxy for ${browserName(b.id)}`}>
+          <option value="">No proxy</option>
+          {b.proxy && <option value={b.proxy.id}>{b.proxy.label}{b.proxy.status !== 'ok' ? ` (${b.proxy.status})` : ''}</option>}
+          {options.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+        <span className="adm-sub">{b.profileReady ? 'Profile ready on Server 2' : b.profileId ? 'Profile moves to this proxy at its next use' : 'Profile made at its first use'}</span>
+        {accounts.length === 0 && <button className="btn btn-g btn-sm en-browser-x" onClick={onRemove}>Remove browser</button>}
+      </div>
+      <div className="adm-table-wrap">
+        <table className="adm-table en-slots">
+          <thead>
+            <tr><th>Provider</th><th>Account</th><th>State</th><th>Uploaded</th><th>Today</th><th className="adm-actions-h">Actions</th></tr>
+          </thead>
+          <tbody>
+            {PROVIDERS.map((p) => {
+              const a = accounts.find((x) => x.provider === p.id)
+              if (!a) {
+                return (
+                  <tr key={p.id} className="en-empty" data-testid={`slot-${b.id}-${p.id}`}>
+                    <td>{p.name}</td>
+                    <td colSpan={4} className="en-free">No {p.name} login in this browser</td>
+                    <td><div className="adm-actions"><button className="btn btn-g btn-sm" onClick={() => onAdd(p.id)} disabled={!sealing}><IconPlus /> Add {p.name}</button></div></td>
+                  </tr>
+                )
+              }
+              const st = stateOf(a)
+              return (
+                <tr key={p.id} data-testid={`login-${a.id}`}>
+                  <td>{p.name}</td>
+                  <td className="adm-name"><span className="en-email">{a.email || <i className="en-free">no email: add it with Replace login</i>}</span><div className="adm-sub">{a.id}</div></td>
+                  <td>
+                    <Badge tone={st.tone} title={st.hint}>{st.label}</Badge>
+                    {st.tone === 'bad' && st.hint && <div className="adm-sub en-why">{st.hint}</div>}
+                  </td>
+                  <td>
+                    <div>{a.login.note || '—'}</div>
+                    <div className="adm-sub">
+                      {ago(a.login.updatedAt)}
+                      {a.provider !== 'salesql' && a.login.version > 0 && (a.login.inProfile ? ' · in the profile' : ' · not in the profile yet')}
+                    </div>
+                  </td>
+                  <td className="en-num">{(a.callsToday ?? 0).toLocaleString()} <span className="adm-sub">/ {a.perDay.toLocaleString()}</span></td>
+                  <td>
+                    <div className="adm-actions">
+                      <button className="btn btn-g btn-sm" onClick={() => onReplace(a)} disabled={!sealing}>Replace login</button>
+                      <button className="btn btn-g btn-sm" onClick={() => onToggle(a)}>{a.enabled ? 'Switch off' : 'Switch on'}</button>
+                      <button className="btn btn-d btn-sm" onClick={() => onDelete(a)} aria-label={`Delete ${who(a)}`}><IconTrash /></button>
+                    </div>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+// Add a login (preset: a provider and browser from an empty slot), or replace
+// the cookies / token of one (account given).
+function LoginModal({ open, onClose, preset, account, accounts, browsers, proxies, onSaved }) {
   const toast = useToast()
   const [provider, setProvider] = useState('lusha')
+  const [email, setEmail] = useState('')
   const [login, setLogin] = useState('')
   const [busy, setBusy] = useState(false)
   const [warnings, setWarnings] = useState(null)
 
-  useEffect(() => {
+  // Before the form is drawn, so it never shows the last one's provider.
+  useLayoutEffect(() => {
     if (!open) return
-    setProvider(account ? account.provider : 'lusha'); setLogin(''); setWarnings(null); setBusy(false)
-  }, [open, account])
+    setProvider(account ? account.provider : (preset && preset.provider) || 'lusha')
+    setEmail(account ? account.email || '' : ''); setLogin(''); setWarnings(null); setBusy(false)
+  }, [open, account, preset])
 
   const prov = account ? account.provider : provider
-  const free = useMemo(() => proxies.filter((p) => p.status === 'ok' && !p.account && canUse(prov, p)), [proxies, prov])
+  const fixedBrowser = !account && preset && preset.browserId ? preset.browserId : null
+  const place = useMemo(() => {
+    if (account) return null
+    if (fixedBrowser) return browsers.find((b) => b.id === fixedBrowser) || null
+    return placeFor(prov, browsers, accounts)
+  }, [account, fixedBrowser, prov, browsers, accounts])
+  const free = proxies.filter((p) => p.status === 'ok' && !p.browser && (prov !== 'salesql' || httpProxy(p))).length
   const close = () => { setLogin(''); onClose() }
+
+  const placeNote = () => {
+    if (place) {
+      const others = accounts.filter((a) => a.browserId === place.id).map((a) => providerName(a.provider))
+      const next = others.length ? `, next to its ${others.join(' and ')} login${others.length > 1 ? 's' : ''}` : ''
+      if (place.proxy) return `Goes into ${browserName(place.id)}${next}, and uses its proxy ${place.proxy.label}.`
+      return `Goes into ${browserName(place.id)}${next}. It has no proxy yet: ${free ? 'it gets a free one now.' : 'it waits for the next one you upload.'}`
+    }
+    return free
+      ? `Every browser has a ${providerName(prov)} login, so this starts a new browser with one of the ${free} free ${free === 1 ? 'proxy' : 'proxies'}.`
+      : `Every browser has a ${providerName(prov)} login, so this starts a new browser. No free proxy yet: it waits for the next one you upload.`
+  }
 
   const submit = async (e) => {
     e.preventDefault()
-    if (!login.trim()) return toast(prov === 'salesql' ? 'Paste the token' : 'Paste the cookies', 'err')
+    const mail = email.trim()
+    if (!mail) return toast('Enter the account email', 'err')
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return toast('The account email is not an email address', 'err')
+    if (!account && !login.trim()) return toast(prov === 'salesql' ? 'Paste the token' : 'Paste the cookies', 'err')
+    if (account && !login.trim() && mail === (account.email || '')) return toast(prov === 'salesql' ? 'Paste the new token' : 'Paste the new cookies', 'err')
     setBusy(true)
     try {
-      let r
+      let r = {}
       if (account) {
-        r = await adminData.replaceLogin(account.id, login)
+        if (mail !== (account.email || '')) await adminData.updateAccount(account.id, { email: mail })
+        if (login.trim()) r = await adminData.replaceLogin(account.id, login)
       } else {
-        // Just the login: it gets a free proxy (or the next one uploaded) and the default limits.
-        r = await adminData.createAccount({ provider, login })
+        // The login and its account's email: the data server picks its browser (or the one from the slot).
+        r = await adminData.createAccount({ provider, email: mail, login, ...(fixedBrowser ? { browserId: fixedBrowser } : {}) })
       }
       setLogin('')   // don't keep the secret around
       onSaved()
       const w = (r && r.warnings) || []
-      if (w.length) setWarnings({ name: r.account ? r.account.label : '', list: w })
-      else { toast(account ? 'Login replaced' : 'Login added', 'ok'); onClose() }
+      const where = r && r.account ? ` in ${browserName(r.account.browserId)}` : ''
+      if (w.length) setWarnings({ name: `${providerName(prov)} · ${mail}${where}`, list: w })
+      else { toast(account ? (login.trim() ? 'Login replaced' : 'Account email saved') : `Login added${where}`, 'ok'); onClose() }
     } catch (err) {
       toast(err.message, 'err')
     } finally {
@@ -305,11 +396,13 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
     }
   }
 
-  const title = account ? `Replace login: ${account.label}` : 'Add a provider login'
+  const title = account
+    ? `Replace login: ${providerName(account.provider)} · ${who(account)}`
+    : fixedBrowser ? `Add a ${providerName(prov)} login to ${browserName(fixedBrowser)}` : 'Add a provider login'
   if (warnings) {
     return (
       <Modal open={open} onClose={close} title={account ? 'Login replaced' : 'Login added'} width={560}>
-        <p className="en-p">Saved {warnings.name && <b>{warnings.name}</b>}. Check these before you rely on it:</p>
+        <p className="en-p">Saved <b>{warnings.name}</b>. Check these before you rely on it:</p>
         <ul className="en-warnings" data-testid="login-warnings">{warnings.list.map((w, i) => <li key={i}>{w}</li>)}</ul>
         <div className="en-foot"><button className="btn btn-p" onClick={close}>Done</button></div>
       </Modal>
@@ -318,7 +411,7 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
   return (
     <Modal open={open} onClose={close} title={title} width={600}>
       <form onSubmit={submit} className="en-form" autoComplete="off">
-        {!account && (
+        {!account && !fixedBrowser && (
           <div>
             <label className="adm-l">Provider</label>
             <div className="en-seg" role="radiogroup" aria-label="Provider">
@@ -328,23 +421,23 @@ function LoginModal({ open, onClose, account, proxies, onSaved }) {
             </div>
           </div>
         )}
+        <div>
+          <label className="adm-l" htmlFor="en-email">Account email</label>
+          <input id="en-email" type="email" className="adm-inp" value={email} onChange={(e) => setEmail(e.target.value)}
+            placeholder={`The email you sign in to ${providerName(prov)} with`} autoComplete="off" spellCheck={false} data-lpignore="true" />
+          <div className="en-note">Shown with the login, so if it signs out you know which {providerName(prov)} account to log in to again.</div>
+        </div>
         <ol className="en-steps">{HOW_TO[prov].map((s, i) => <li key={i}>{s}</li>)}</ol>
         <div>
           <label className="adm-l" htmlFor="en-login">{prov === 'salesql' ? 'Token' : 'Cookies'}</label>
           <textarea id="en-login" className="adm-inp en-secret" rows={prov === 'salesql' ? 2 : 6} value={login} onChange={(e) => setLogin(e.target.value)}
-            placeholder={PLACEHOLDER[prov]} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-lpignore="true" />
+            placeholder={account ? `${PLACEHOLDER[prov]} (leave empty to change only the email)` : PLACEHOLDER[prov]} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-lpignore="true" />
           <div className="en-note">Sent once over HTTPS and sealed for Server 2; it can't be shown again. Paste it only here, never in a chat or an email.</div>
         </div>
-        {!account && (
-          <div className="en-note en-proxynote" data-testid="login-proxy-note">
-            {free.length
-              ? `It gets one of the ${free.length} free ${free.length === 1 ? 'proxy' : 'proxies'} automatically.`
-              : 'No free proxy yet: it gets the next one you upload, and waits until then.'}
-          </div>
-        )}
+        {!account && <div className="en-note en-proxynote" data-testid="login-place-note">{placeNote()}</div>}
         <div className="en-foot">
           <button type="button" className="btn btn-g" onClick={close}>Cancel</button>
-          <button type="submit" className="btn btn-p" disabled={busy}>{busy ? 'Saving…' : account ? 'Replace login' : 'Save login'}</button>
+          <button type="submit" className="btn btn-p" disabled={busy}>{busy ? 'Saving…' : account ? 'Save' : 'Save login'}</button>
         </div>
       </form>
     </Modal>
@@ -364,7 +457,7 @@ function proxyLines(text) {
 }
 const MAX_FILE = 256 * 1024   // the data server reads at most this much per request
 
-function Proxies({ proxies, sealing, refresh }) {
+function Proxies({ proxies, accounts, sealing, refresh }) {
   const toast = useToast()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -411,8 +504,8 @@ function Proxies({ proxies, sealing, refresh }) {
     try { await adminData.setProxyEnabled(p.id, on); toast(on ? 'Proxy switched on' : 'Proxy switched off', 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
   }
   const remove = async (p) => {
-    const who = p.account ? ` ${p.account.label} is left without a proxy and waits for another.` : ''
-    if (!window.confirm(`Delete ${p.label}?${who}`)) return
+    const left = p.browser ? ` ${browserName(p.browser.id)} is left without a proxy, and its logins wait for another.` : ''
+    if (!window.confirm(`Delete ${p.label}?${left}`)) return
     try { await adminData.deleteProxy(p.id); toast('Proxy deleted', 'ok'); refresh() } catch (e) { toast(e.message, 'err') }
   }
 
@@ -422,7 +515,7 @@ function Proxies({ proxies, sealing, refresh }) {
         <div className="sbox-ic"><IconGlobe /></div>
         <h3>Proxies <span className="en-count">({proxies.length})</span></h3>
       </div>
-      <p>One login per proxy, so each login always comes from the same address. Use residential or static proxies; SalesQL needs http or https.</p>
+      <p>One proxy per browser, so each browser's three logins always come from the same address. Use residential or static proxies; a browser with a SalesQL login needs http or https.</p>
       <div className={`en-drop${dragging ? ' on' : ''}${!sealing || busy ? ' off' : ''}`} data-testid="proxy-drop"
         onDragEnter={onDrag} onDragOver={onDrag} onDragLeave={onDrag} onDrop={onDrop}>
         <IconUpload />
@@ -438,12 +531,12 @@ function Proxies({ proxies, sealing, refresh }) {
         <textarea className="adm-inp en-secret" rows={4} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} disabled={!sealing}
           placeholder={'One per line:\nuser:pass@host:port\nhost:port:user:pass\nsocks5://user:pass@host:port'} aria-label="Proxies, one per line" data-lpignore="true" />
         <div className="en-row">
-          <span className="en-note">Passwords are sealed for Server 2 and never shown again. Logins without a proxy get one of the new ones.</span>
+          <span className="en-note">Passwords are sealed for Server 2 and never shown again. Browsers without a proxy get one of the new ones.</span>
           <button type="submit" className="btn btn-p btn-sm" disabled={busy || !sealing}><IconPlus /> {busy ? 'Adding…' : 'Add proxies'}</button>
         </div>
         {result && (
           <div className="en-result" data-testid="proxy-result">
-            {result.file && <>From <b>{result.file}</b>: </>}{result.added} added{result.duplicates ? `, ${result.duplicates} already there` : ''}{result.assigned ? `, ${result.assigned} given to logins` : ''}.
+            {result.file && <>From <b>{result.file}</b>: </>}{result.added} added{result.duplicates ? `, ${result.duplicates} already there` : ''}{result.assigned ? `, ${result.assigned} given to browsers` : ''}.
             {result.errors && result.errors.length > 0 && (
               <ul>{result.errors.map((x) => <li key={x.line}>Line {x.line}: {x.reason}</li>)}</ul>
             )}
@@ -464,7 +557,9 @@ function Proxies({ proxies, sealing, refresh }) {
                     <td className="en-mono">{p.label}</td>
                     <td>{p.scheme}</td>
                     <td><Badge tone={st.tone}>{st.label}</Badge></td>
-                    <td>{p.account ? <>{p.account.label}<div className="adm-sub">{providerName(p.account.provider)}</div></> : <span className="en-free">free</span>}</td>
+                    <td>{p.browser
+                      ? <>{browserName(p.browser.id)}<div className="adm-sub">{accounts.filter((a) => a.browserId === p.browser.id).map((a) => providerName(a.provider)).join(', ') || 'no logins'}</div></>
+                      : <span className="en-free">free</span>}</td>
                     <td><div className="en-clip" title={p.lastError || ''}>{p.lastError ? `${p.lastError} · ${ago(p.checkedAt)}` : '—'}</div></td>
                     <td>
                       <div className="adm-actions">
@@ -538,6 +633,28 @@ function EnrichmentStyles() {
       .en-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
       .en-p{font-size:13.5px;color:var(--text);margin:0 0 10px}
       .en-warnings{margin:0 0 14px;padding-left:20px;font-size:13px;line-height:1.6;color:#b45309}
+      .en-browser{border:1px solid var(--border);border-radius:12px;margin-top:14px;overflow:hidden}
+      .en-browser-h{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;background:var(--bg-elev-1);border-bottom:1px solid var(--border)}
+      .en-browser-h > svg{width:16px;height:16px;color:var(--brand)}
+      .en-browser-h b{font-size:13.5px;color:var(--text)}
+      .en-browser-x{margin-left:auto}
+      .en-browser .adm-table-wrap{border:none;border-radius:0}
+      .en-dot{width:8px;height:8px;border-radius:999px;background:var(--text-faint)}
+      .en-dot.good{background:#10b981}
+      .en-dot.warn{background:#f59e0b}
+      .en-dot.bad{background:#e11d48}
+      .en-slots{table-layout:fixed;width:100%;min-width:860px}
+      .en-slots th:nth-child(1){width:11%}
+      .en-slots th:nth-child(2){width:22%}
+      .en-slots th:nth-child(3){width:15%}
+      .en-slots th:nth-child(4){width:22%}
+      .en-slots th:nth-child(5){width:9%}
+      .en-slots td{overflow:hidden;text-overflow:ellipsis}
+      .en-slots tr.en-empty td{color:var(--text-faint)}
+      .en-email{font-weight:600;color:var(--text);word-break:break-all}
+      .en-out{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+      .en-out li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+      .en-out .btn{margin-left:auto}
     `}</style>
   )
 }

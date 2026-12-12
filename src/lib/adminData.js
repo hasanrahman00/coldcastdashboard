@@ -64,12 +64,19 @@ const enc = encodeURIComponent
 export const adminData = {
   status: () => req('/v1/admin/status'),
 
-  accounts: async () => (await req('/v1/admin/accounts')).accounts || [],
-  // { provider, login, label?, proxyId?, linkedinId?, perMinute?, perDay? } → { account, warnings }
+  // The logins and the browsers they are in: { accounts, browsers }.
+  logins: async () => {
+    const r = await req('/v1/admin/accounts')
+    return { accounts: r.accounts || [], browsers: r.browsers || [] }
+  },
+  // { provider, email, login, browserId?, label?, linkedinId?, perMinute?, perDay? } → { account, browser, warnings }
   createAccount: (payload) => send('POST', '/v1/admin/accounts', payload),
   replaceLogin: (id, login) => send('POST', `/v1/admin/accounts/${enc(id)}/login`, { login }),
   updateAccount: (id, patch) => send('PATCH', `/v1/admin/accounts/${enc(id)}`, patch),
   deleteAccount: (id) => req(`/v1/admin/accounts/${enc(id)}`, { method: 'DELETE' }),
+  // { proxyId: id | 'auto' | null }
+  updateBrowser: (id, patch) => send('PATCH', `/v1/admin/browsers/${enc(id)}`, patch),
+  deleteBrowser: (id) => req(`/v1/admin/browsers/${enc(id)}`, { method: 'DELETE' }),
 
   proxies: async () => (await req('/v1/admin/proxies')).proxies || [],
   // One proxy per line → { added, duplicates, assigned, errors: [{ line, reason }] }
