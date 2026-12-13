@@ -4,6 +4,7 @@ import { useToast } from '../store/ToastProvider.jsx'
 import { IconLogo, IconKeyOutline, IconTrash, IconSignout } from '../lib/icons.jsx'
 import { DATA_PLATFORM } from '../lib/platform.js'
 import { forgetAdminDataToken } from '../lib/adminData.js'
+import * as ext from '../lib/extension.js'
 import Enrichment from './admin/Enrichment.jsx'
 
 const PW_KEY = 'cc_admin_pw'
@@ -139,6 +140,11 @@ export default function Admin() {
       .finally(() => setLoading(false))
   }, [])
 
+  // Admin only: reveal the extension's hidden "SalesQL capture" control in this
+  // browser (for the "Grab from SalesQL" button). Normal users never get here,
+  // so they never see it. No-op when the extension isn't installed.
+  useEffect(() => { if (authed) ext.salesqlUnlock() }, [authed])
+
   // Auto-refresh while authed: re-fetch every 30s (and on focus), paused when
   // the tab is hidden. Keeps "Days left" current and surfaces new signups
   // without a manual reload.
@@ -159,6 +165,7 @@ export default function Admin() {
     sessionStorage.removeItem(PW_KEY)
     setAdminPassword('')
     forgetAdminDataToken()
+    ext.salesqlLock() // re-hide the extension's SalesQL capture control
     setAuthed(false)
     setUsers([])
   }

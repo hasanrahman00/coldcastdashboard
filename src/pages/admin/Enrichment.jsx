@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Modal from '../../components/Modal.jsx'
 import { useToast } from '../../store/ToastProvider.jsx'
 import { adminData } from '../../lib/adminData.js'
+import * as ext from '../../lib/extension.js'
 import { IconGlobe, IconKeyOutline, IconPlus, IconTrash, IconRetry, IconWarn, IconUpload, IconLayers } from '../../lib/icons.jsx'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -33,9 +34,9 @@ const HOW_TO = {
     'Paste the export here, then close that profile without signing out.',
   ],
   salesql: [
-    'In a separate browser profile, sign in at app.salesql.com with this account.',
-    'Drag the "Copy SalesQL login" button below to that profile\'s bookmarks bar (once).',
-    'On app.salesql.com click the bookmark, copy what it shows and paste it here.',
+    'Sign in at app.salesql.com with this account in this browser.',
+    'Click "Grab from SalesQL" below — it opens SalesQL and fills in the login.',
+    'Check the account email, then Save. (No extension? Copy it by hand instead.)',
   ],
 }
 
@@ -352,14 +353,36 @@ function LoginModal({ open, onClose, preset, account, accounts, browsers, proxie
   const [email, setEmail] = useState('')
   const [login, setLogin] = useState('')
   const [busy, setBusy] = useState(false)
+  const [grabbing, setGrabbing] = useState(false)
   const [warnings, setWarnings] = useState(null)
 
   // Before the form is drawn, so it never shows the last one's provider.
   useLayoutEffect(() => {
     if (!open) return
     setProvider(account ? account.provider : (preset && preset.provider) || 'lusha')
-    setEmail(account ? account.email || '' : ''); setLogin(''); setWarnings(null); setBusy(false)
+    setEmail(account ? account.email || '' : ''); setLogin(''); setWarnings(null); setBusy(false); setGrabbing(false)
   }, [open, account, preset])
+
+  // "Grab from SalesQL": the Coldcast extension reads the login from a signed-in
+  // app.salesql.com tab and fills the form. The dashboard can't read salesql.com
+  // itself (different origin), and the token is sealed on Save like a paste.
+  const grabSalesql = async () => {
+    setGrabbing(true)
+    try {
+      const r = await ext.salesqlGrab()
+      if (!r) return toast('Install or enable the Coldcast extension in this browser, then try again', 'err')
+      if (r.needsPermission) return toast('Turn on “SalesQL capture” in the Coldcast extension: click its icon in the toolbar, Enable, then Grab again', 'err')
+      if (r.needsLogin) return toast('Sign in to SalesQL in the tab that just opened, then click Grab again', 'err')
+      if (!r.ok || !r.login) return toast((r.error && r.error.message) || 'Could not read the SalesQL login', 'err')
+      setLogin(r.login)
+      if (r.email && !email.trim()) setEmail(r.email)
+      toast(r.email ? 'Grabbed the SalesQL login — check the email and Save' : 'Grabbed the SalesQL login — add the account email and Save', 'ok')
+    } catch {
+      toast('Could not reach the Coldcast extension', 'err')
+    } finally {
+      setGrabbing(false)
+    }
+  }
 
   const prov = account ? account.provider : provider
   const fixedBrowser = !account && preset && preset.browserId ? preset.browserId : null
@@ -447,17 +470,26 @@ function LoginModal({ open, onClose, preset, account, accounts, browsers, proxie
         <ol className="en-steps">{HOW_TO[prov].map((s, i) => <li key={i}>{s}</li>)}</ol>
         {prov === 'salesql' && (
           <div className="en-bm-row">
-            {/* href set through the ref: React warns about javascript: URLs written in JSX */}
-            <a className="en-bm" data-testid="salesql-bookmark" draggable="true" title="Drag me to the bookmarks bar"
-              ref={(el) => { if (el) el.setAttribute('href', SALESQL_BOOKMARK) }}
-              onClick={(e) => { e.preventDefault(); toast('Drag this button to the bookmarks bar, then click it on app.salesql.com', 'ok') }}>
-              <IconKeyOutline /> Copy SalesQL login
-            </a>
-            <span className="en-note">Drag it to the bookmarks bar. No bookmarks bar? Press Ctrl+Shift+B (Cmd+Shift+B on a Mac).</span>
-            <span className="en-note en-bm-or" data-testid="salesql-headers-note">
-              Or paste request headers instead: in DevTools → Network, a request to api.salesql.com with an <code>authorization: Token …</code> header
-              (copy its request headers, or Copy as cURL). Only the token is kept; the cookies and other headers are dropped.
-            </span>
+            <button type="button" className="btn btn-p en-grab" data-testid="salesql-grab" onClick={grabSalesql} disabled={grabbing || busy}>
+              <IconKeyOutline /> {grabbing ? 'Grabbing…' : 'Grab from SalesQL'}
+            </button>
+            <span className="en-note">Opens app.salesql.com and fills in the login for you. Needs the Coldcast extension with “SalesQL capture” turned on (click the extension icon in the toolbar → Enable).</span>
+            <details className="en-bm-more en-bm-or">
+              <summary>No extension? Copy the login by hand</summary>
+              <div className="en-bm-row">
+                {/* href set through the ref: React warns about javascript: URLs written in JSX */}
+                <a className="en-bm" data-testid="salesql-bookmark" draggable="true" title="Drag me to the bookmarks bar"
+                  ref={(el) => { if (el) el.setAttribute('href', SALESQL_BOOKMARK) }}
+                  onClick={(e) => { e.preventDefault(); toast('Drag this button to the bookmarks bar, then click it on app.salesql.com', 'ok') }}>
+                  <IconKeyOutline /> Copy SalesQL login
+                </a>
+                <span className="en-note">Drag it to the bookmarks bar. No bookmarks bar? Press Ctrl+Shift+B (Cmd+Shift+B on a Mac).</span>
+                <span className="en-note en-bm-or" data-testid="salesql-headers-note">
+                  Or paste request headers instead: in DevTools → Network, a request to api.salesql.com with an <code>authorization: Token …</code> header
+                  (copy its request headers, or Copy as cURL). Only the token is kept; the cookies and other headers are dropped.
+                </span>
+              </div>
+            </details>
           </div>
         )}
         <div>
@@ -667,6 +699,12 @@ function EnrichmentStyles() {
       .en-bm{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;border:1.5px dashed var(--accent,#5b5bd6);color:var(--accent,#5b5bd6);font-size:13px;font-weight:600;text-decoration:none;cursor:grab;user-select:none;background:transparent}
       .en-bm:active{cursor:grabbing}
       .en-bm svg{width:14px;height:14px}
+      .en-grab{gap:7px}
+      .en-grab svg{width:15px;height:15px}
+      .en-bm-more{flex-basis:100%;font-size:12.5px;color:var(--text-muted)}
+      .en-bm-more>summary{cursor:pointer;color:var(--text-muted);font-size:12.5px;width:max-content;user-select:none}
+      .en-bm-more[open]>summary{margin-bottom:10px}
+      .en-bm-more .en-bm-row{margin-top:2px}
       .en-proxynote{margin:-4px 0 0;padding:9px 12px;border-radius:9px;background:var(--bg-elev-2)}
       .en-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
       .en-p{font-size:13.5px;color:var(--text);margin:0 0 10px}

@@ -119,6 +119,18 @@ export const disconnect = () => send({ type: 'disconnect' })
 export const openLinkedIn = () => send({ type: 'open-linkedin' })
 export const reconnect = () => send({ type: 'reconnect' })
 
+// Admin "Grab from SalesQL" — a dev-team tool, hidden from normal users. The
+// admin area (reached only with the admin password) unlocks it; the extension
+// then reveals the popup control and lets grab read the login from a signed-in
+// app.salesql.com tab. → the reply, or null when the extension isn't reachable.
+//   salesqlUnlock / salesqlLock → { ok }   (reveal / hide the capture control)
+//   salesqlStatus → { ok, unlocked, hasPermission }
+//   salesqlGrab   → { ok, login, email, uid } | { needsPermission } | { needsLogin } | { ok:false, error }
+export const salesqlUnlock = () => send({ type: 'salesql:unlock' }, 4000)
+export const salesqlLock = () => send({ type: 'salesql:lock' }, 4000)
+export const salesqlStatus = () => send({ type: 'salesql:status' }, 4000)
+export const salesqlGrab = () => send({ type: 'salesql:grab' }, 30000)
+
 // The one-word status the extension computes → what the dashboard says.
 export const STATUS = {
   not_connected: { tone: 'idle', label: 'Not connected', hint: 'Connect this browser to run jobs in it.' },
