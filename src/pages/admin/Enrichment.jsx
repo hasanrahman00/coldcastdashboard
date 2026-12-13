@@ -57,7 +57,7 @@ const SALESQL_BOOKMARK = 'javascript:' + encodeURIComponent(SALESQL_BOOKMARK_COD
 const PLACEHOLDER = {
   lusha: 'Paste the cookies: Cookie-Editor JSON, a cookies.txt file or a Cookie: header',
   contactout: 'Paste the cookies: Cookie-Editor JSON, a cookies.txt file or a Cookie: header',
-  salesql: 'Paste what the "Copy SalesQL login" bookmark showed: {"token":"…","uid":"…"} (or the token alone)',
+  salesql: 'Paste what the "Copy SalesQL login" bookmark showed ({"token":"…","uid":"…"}), or a SalesQL request\'s headers with authorization: Token …',
 }
 
 function ago(s) {
@@ -323,6 +323,7 @@ function BrowserCard({ browser: b, accounts, proxies, sealing, onProxy, onAdd, o
                     <div className="adm-sub">
                       {ago(a.login.updatedAt)}
                       {a.provider !== 'salesql' && a.login.version > 0 && (a.login.inProfile ? ' · in the profile' : ' · not in the profile yet')}
+                      {a.provider === 'salesql' && ' · called through this browser\'s proxy'}
                     </div>
                   </td>
                   <td className="en-num">{(a.callsToday ?? 0).toLocaleString()} <span className="adm-sub">/ {a.perDay.toLocaleString()}</span></td>
@@ -453,11 +454,15 @@ function LoginModal({ open, onClose, preset, account, accounts, browsers, proxie
               <IconKeyOutline /> Copy SalesQL login
             </a>
             <span className="en-note">Drag it to the bookmarks bar. No bookmarks bar? Press Ctrl+Shift+B (Cmd+Shift+B on a Mac).</span>
+            <span className="en-note en-bm-or" data-testid="salesql-headers-note">
+              Or paste request headers instead: in DevTools → Network, a request to api.salesql.com with an <code>authorization: Token …</code> header
+              (copy its request headers, or Copy as cURL). Only the token is kept; the cookies and other headers are dropped.
+            </span>
           </div>
         )}
         <div>
           <label className="adm-l" htmlFor="en-login">{prov === 'salesql' ? 'SalesQL login' : 'Cookies'}</label>
-          <textarea id="en-login" className="adm-inp en-secret" rows={prov === 'salesql' ? 2 : 6} value={login} onChange={(e) => setLogin(e.target.value)}
+          <textarea id="en-login" className="adm-inp en-secret" rows={prov === 'salesql' ? 3 : 6} value={login} onChange={(e) => setLogin(e.target.value)}
             placeholder={account ? `${PLACEHOLDER[prov]} (leave empty to change only the email)` : PLACEHOLDER[prov]} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-lpignore="true" />
           <div className="en-note">Sent once over HTTPS and sealed for Server 2; it can't be shown again. Paste it only here, never in a chat or an email.</div>
         </div>
@@ -658,6 +663,7 @@ function EnrichmentStyles() {
       .en-steps{margin:0;padding-left:20px;font-size:13px;line-height:1.7;color:var(--text-muted)}
       .en-bm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
       .en-bm-row .en-note{margin:0}
+      .en-bm-row .en-bm-or{flex-basis:100%}
       .en-bm{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;border:1.5px dashed var(--accent,#5b5bd6);color:var(--accent,#5b5bd6);font-size:13px;font-weight:600;text-decoration:none;cursor:grab;user-select:none;background:transparent}
       .en-bm:active{cursor:grabbing}
       .en-bm svg{width:14px;height:14px}
