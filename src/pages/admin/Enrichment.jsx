@@ -33,15 +33,31 @@ const HOW_TO = {
     'Paste the export here, then close that profile without signing out.',
   ],
   salesql: [
-    'Signed in at app.salesql.com, open the developer tools → Network.',
-    'Pick a request to api.salesql.com and copy what follows "Token " in its Authorization header.',
-    'Paste it here.',
+    'In a separate browser profile, sign in at app.salesql.com with this account.',
+    'Drag the "Copy SalesQL login" button below to that profile\'s bookmarks bar (once).',
+    'On app.salesql.com click the bookmark, copy what it shows and paste it here.',
   ],
 }
+
+// SalesQL keeps its login in app.salesql.com's localStorage, not in cookies, so
+// a cookie export doesn't carry it. This bookmark, clicked on app.salesql.com,
+// shows { token, uid } ready to copy. It does nothing on any other site.
+const SALESQL_BOOKMARK_CODE = `(() => {
+  if (!/(^|\\.)salesql\\.com$/.test(location.hostname)) { alert('Open app.salesql.com, signed in, then click this bookmark.'); return; }
+  const get = (k) => { const v = localStorage.getItem(k); if (v == null) return ''; try { const p = JSON.parse(v); return typeof p === 'string' || typeof p === 'number' ? String(p) : v; } catch (e) { return v; } };
+  const authPage = /(^|\\/)(login|sign[-_]?in|signup|sign[-_]?up|register|forgot|password\\/reset)(\\/|$)/i.test(location.pathname);
+  const token = authPage ? '' : get('token');
+  if (!token) { alert('Not signed in to SalesQL here: sign in at app.salesql.com, then click this bookmark again.'); return; }
+  const out = { token };
+  const uid = get('ajs_user_id');
+  if (/^[A-Za-z0-9_-]{1,64}$/.test(uid)) out.uid = uid;
+  prompt('Your SalesQL login is selected below. Copy it (Ctrl+C, or Cmd+C on a Mac) and paste it on the Coldcast Admin page.', JSON.stringify(out));
+})()`
+const SALESQL_BOOKMARK = 'javascript:' + encodeURIComponent(SALESQL_BOOKMARK_CODE.replace(/\n\s*/g, ' '))
 const PLACEHOLDER = {
   lusha: 'Paste the cookies: Cookie-Editor JSON, a cookies.txt file or a Cookie: header',
   contactout: 'Paste the cookies: Cookie-Editor JSON, a cookies.txt file or a Cookie: header',
-  salesql: 'Paste the token',
+  salesql: 'Paste what the "Copy SalesQL login" bookmark showed ({"token":"…","uid":"…"}), or a SalesQL request\'s headers with authorization: Token …',
 }
 
 function ago(s) {
@@ -307,6 +323,7 @@ function BrowserCard({ browser: b, accounts, proxies, sealing, onProxy, onAdd, o
                     <div className="adm-sub">
                       {ago(a.login.updatedAt)}
                       {a.provider !== 'salesql' && a.login.version > 0 && (a.login.inProfile ? ' · in the profile' : ' · not in the profile yet')}
+                      {a.provider === 'salesql' && ' · called through this browser\'s proxy'}
                     </div>
                   </td>
                   <td className="en-num">{(a.callsToday ?? 0).toLocaleString()} <span className="adm-sub">/ {a.perDay.toLocaleString()}</span></td>
@@ -371,8 +388,8 @@ function LoginModal({ open, onClose, preset, account, accounts, browsers, proxie
     const mail = email.trim()
     if (!mail) return toast('Enter the account email', 'err')
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return toast('The account email is not an email address', 'err')
-    if (!account && !login.trim()) return toast(prov === 'salesql' ? 'Paste the token' : 'Paste the cookies', 'err')
-    if (account && !login.trim() && mail === (account.email || '')) return toast(prov === 'salesql' ? 'Paste the new token' : 'Paste the new cookies', 'err')
+    if (!account && !login.trim()) return toast(prov === 'salesql' ? 'Paste the SalesQL login' : 'Paste the cookies', 'err')
+    if (account && !login.trim() && mail === (account.email || '')) return toast(prov === 'salesql' ? 'Paste the new SalesQL login' : 'Paste the new cookies', 'err')
     setBusy(true)
     try {
       let r = {}
@@ -428,9 +445,24 @@ function LoginModal({ open, onClose, preset, account, accounts, browsers, proxie
           <div className="en-note">Shown with the login, so if it signs out you know which {providerName(prov)} account to log in to again.</div>
         </div>
         <ol className="en-steps">{HOW_TO[prov].map((s, i) => <li key={i}>{s}</li>)}</ol>
+        {prov === 'salesql' && (
+          <div className="en-bm-row">
+            {/* href set through the ref: React warns about javascript: URLs written in JSX */}
+            <a className="en-bm" data-testid="salesql-bookmark" draggable="true" title="Drag me to the bookmarks bar"
+              ref={(el) => { if (el) el.setAttribute('href', SALESQL_BOOKMARK) }}
+              onClick={(e) => { e.preventDefault(); toast('Drag this button to the bookmarks bar, then click it on app.salesql.com', 'ok') }}>
+              <IconKeyOutline /> Copy SalesQL login
+            </a>
+            <span className="en-note">Drag it to the bookmarks bar. No bookmarks bar? Press Ctrl+Shift+B (Cmd+Shift+B on a Mac).</span>
+            <span className="en-note en-bm-or" data-testid="salesql-headers-note">
+              Or paste request headers instead: in DevTools → Network, a request to api.salesql.com with an <code>authorization: Token …</code> header
+              (copy its request headers, or Copy as cURL). Only the token is kept; the cookies and other headers are dropped.
+            </span>
+          </div>
+        )}
         <div>
-          <label className="adm-l" htmlFor="en-login">{prov === 'salesql' ? 'Token' : 'Cookies'}</label>
-          <textarea id="en-login" className="adm-inp en-secret" rows={prov === 'salesql' ? 2 : 6} value={login} onChange={(e) => setLogin(e.target.value)}
+          <label className="adm-l" htmlFor="en-login">{prov === 'salesql' ? 'SalesQL login' : 'Cookies'}</label>
+          <textarea id="en-login" className="adm-inp en-secret" rows={prov === 'salesql' ? 3 : 6} value={login} onChange={(e) => setLogin(e.target.value)}
             placeholder={account ? `${PLACEHOLDER[prov]} (leave empty to change only the email)` : PLACEHOLDER[prov]} spellCheck={false} autoCorrect="off" autoCapitalize="off" data-lpignore="true" />
           <div className="en-note">Sent once over HTTPS and sealed for Server 2; it can't be shown again. Paste it only here, never in a chat or an email.</div>
         </div>
@@ -629,6 +661,12 @@ function EnrichmentStyles() {
       .en-seg button+button{border-left:1px solid var(--border-strong)}
       .en-seg button.on{background:var(--brand);color:#fff}
       .en-steps{margin:0;padding-left:20px;font-size:13px;line-height:1.7;color:var(--text-muted)}
+      .en-bm-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+      .en-bm-row .en-note{margin:0}
+      .en-bm-row .en-bm-or{flex-basis:100%}
+      .en-bm{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;border:1.5px dashed var(--accent,#5b5bd6);color:var(--accent,#5b5bd6);font-size:13px;font-weight:600;text-decoration:none;cursor:grab;user-select:none;background:transparent}
+      .en-bm:active{cursor:grabbing}
+      .en-bm svg{width:14px;height:14px}
       .en-proxynote{margin:-4px 0 0;padding:9px 12px;border-radius:9px;background:var(--bg-elev-2)}
       .en-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
       .en-p{font-size:13.5px;color:var(--text);margin:0 0 10px}
