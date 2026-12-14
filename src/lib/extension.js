@@ -9,23 +9,29 @@
 //    disconnect / reconnect / open-linkedin → { ok }
 //  A port (chrome.runtime.connect) receives { type:'state', state } on every change.
 // ─────────────────────────────────────────────────────────────────────────────
-import { EXTENSION_ID } from './platform.js'
+import { EXTENSION_IDS } from './platform.js'
 
 const runtime = () => (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage ? chrome.runtime : null)
+
+// The id we are actually talking to. When VITE_EXTENSION_ID lists more than one
+// (e.g. the store build plus a pinned test build), resolveId() probes them and
+// pins this to whichever one answers, so every later message hits the same one.
+let activeId = EXTENSION_IDS[0]
+export const extensionId = () => activeId
 
 export class ExtensionError extends Error {
   constructor(code, message) { super(message || code); this.code = code }
 }
 
-// → the reply, or null when the extension isn't installed (or not reachable).
-export function send(msg, timeoutMs = 8000) {
+// → the reply, or null when that id isn't installed (or not reachable).
+function sendTo(id, msg, timeoutMs) {
   const rt = runtime()
   if (!rt) return Promise.resolve(null)
   return new Promise((resolve) => {
     let done = false
     const t = setTimeout(() => { if (!done) { done = true; resolve(null) } }, timeoutMs)
     try {
-      rt.sendMessage(EXTENSION_ID, msg, (reply) => {
+      rt.sendMessage(id, msg, (reply) => {
         if (done) return
         done = true
         clearTimeout(t)
@@ -41,8 +47,25 @@ export function send(msg, timeoutMs = 8000) {
   })
 }
 
+// → the reply from the active extension, or null when none is reachable.
+export function send(msg, timeoutMs = 8000) { return sendTo(activeId, msg, timeoutMs) }
+
+// Find which configured id is installed and pin activeId to it. With one id this
+// is just a hello; with several, the first to answer wins (store build listed
+// first, so real users are never slowed by the test id probe).
+async function resolveId() {
+  if (!runtime()) return null
+  for (const id of EXTENSION_IDS) {
+    const r = await sendTo(id, { type: 'hello' }, EXTENSION_IDS.length > 1 ? 2500 : 4000)
+    if (r && r.installed) { activeId = id; return id }
+  }
+  return null
+}
+
 export async function hello() {
-  const r = await send({ type: 'hello' }, 4000)
+  const id = await resolveId()
+  if (!id) return null
+  const r = await sendTo(id, { type: 'hello' }, 4000)
   return r && r.installed ? r : null
 }
 
@@ -63,7 +86,7 @@ export function subscribe(cb) {
     cb(first)
     if (!first || !rt || !rt.connect) return retry()
     try {
-      port = rt.connect(EXTENSION_ID)
+      port = rt.connect(activeId)
       port.onMessage.addListener((m) => { if (m && m.type === 'state' && m.state) cb({ installed: true, ...m.state }) })
       port.onDisconnect.addListener(() => {
         void chrome.runtime.lastError
@@ -97,6 +120,7 @@ export function subscribe(cb) {
 //   confirm    (other) => Promise<boolean>        — "this browser is connected to <other account>, move it?"
 // → { ok, device, account } | { alreadyConnected, device } | { cancelled }
 export async function connect({ uid, link, confirm, force = false }) {
+  await resolveId() // pin to whichever configured id is installed before the handshake
   let start = await send({ type: 'connect:start', uid, force })
   if (!start) throw new ExtensionError('not_installed', 'The Coldcast extension is not installed in this browser.')
   if (start.ok === false) throw new ExtensionError(start.error?.code || 'error', start.error?.message || 'The extension could not start connecting.')
