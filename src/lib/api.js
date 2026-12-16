@@ -88,13 +88,16 @@ const writeTokenCookie = (t) => {
       : `vk_token=; path=/; max-age=0; SameSite=Lax${secure}`
   } catch { /* ignore */ }
 }
-// Adopt an imported cookie: if this browser has the cookie but no localStorage token (the
-// cookie was pasted in from another browser), sign in from it on load.
+// Keep the two in sync on load, both ways:
+//  • localStorage token but no cookie (an existing session, or just after this shipped)
+//    → write the cookie so the login is exportable right away, no re-login needed.
+//  • cookie but no localStorage token (the cookie was pasted in from another browser)
+//    → adopt it and sign in from it.
 try {
-  if (!localStorage.getItem(TOKEN_KEY)) {
-    const c = readTokenCookie()
-    if (c) localStorage.setItem(TOKEN_KEY, c)
-  }
+  const ls = localStorage.getItem(TOKEN_KEY)
+  const c = readTokenCookie()
+  if (ls && !c) writeTokenCookie(ls)
+  else if (!ls && c) localStorage.setItem(TOKEN_KEY, c)
 } catch { /* ignore */ }
 
 export const getToken = () => localStorage.getItem(TOKEN_KEY) || readTokenCookie() || ''
