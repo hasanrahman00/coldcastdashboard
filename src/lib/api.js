@@ -62,8 +62,46 @@ export const SCRAPER_HOSTS = {
 const TOKEN_KEY = 'vk_token'
 const ME_KEY = 'vk_me'
 const LEGACY_KEY_KEY = 'vk_key' // the old access key — no longer used; removed on sign-out
-export const getToken = () => localStorage.getItem(TOKEN_KEY) || ''
-export const setToken = (t) => localStorage.setItem(TOKEN_KEY, t || '')
+
+// The session token is also mirrored into a cookie of the same name, so a user can copy
+// their login to another browser with a cookie tool (e.g. Cookie-Editor): export vk_token
+// on one browser, import it into app.coldcast.io on another, reload, and they are signed
+// in. localStorage stays the source of truth; the cookie is only a portable copy. The
+// backend never reads it — every request still authenticates with the Authorization
+// header — so nothing changes server-side, and there is no new CSRF surface. Not HttpOnly
+// on purpose (the app reads it back, and a cookie tool must see it) and host-only, i.e. no
+// domain attribute, so it is NOT sent to the core/data subdomains. The token was already
+// JS-readable in localStorage, so this adds no new exposure — but note it is a bearer
+// credential: treat the cookie like a password, since any browser holding it is signed in.
+const TOKEN_COOKIE_DAYS = 30
+const readTokenCookie = () => {
+  try {
+    const m = document.cookie.match(/(?:^|;\s*)vk_token=([^;]*)/)
+    return m ? decodeURIComponent(m[1]) : ''
+  } catch { return '' }
+}
+const writeTokenCookie = (t) => {
+  try {
+    const secure = location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = t
+      ? `vk_token=${encodeURIComponent(t)}; path=/; max-age=${TOKEN_COOKIE_DAYS * 86400}; SameSite=Lax${secure}`
+      : `vk_token=; path=/; max-age=0; SameSite=Lax${secure}`
+  } catch { /* ignore */ }
+}
+// Keep the two in sync on load, both ways:
+//  • localStorage token but no cookie (an existing session, or just after this shipped)
+//    → write the cookie so the login is exportable right away, no re-login needed.
+//  • cookie but no localStorage token (the cookie was pasted in from another browser)
+//    → adopt it and sign in from it.
+try {
+  const ls = localStorage.getItem(TOKEN_KEY)
+  const c = readTokenCookie()
+  if (ls && !c) writeTokenCookie(ls)
+  else if (!ls && c) localStorage.setItem(TOKEN_KEY, c)
+} catch { /* ignore */ }
+
+export const getToken = () => localStorage.getItem(TOKEN_KEY) || readTokenCookie() || ''
+export const setToken = (t) => { localStorage.setItem(TOKEN_KEY, t || ''); writeTokenCookie(t) }
 
 // Cache the last-known session so a refresh — or a transient backend hiccup —
 // doesn't bounce a logged-in user to login. secondsLeft is recomputed from the
@@ -83,6 +121,7 @@ export const getCachedMe = () => {
 
 export const clearAuth = () => {
   localStorage.removeItem(TOKEN_KEY)
+  writeTokenCookie('') // drop the portable-login cookie too, so sign-out clears both
   localStorage.removeItem(LEGACY_KEY_KEY)
   localStorage.removeItem(ME_KEY)
   // Also drop the admin session (in-memory + sessionStorage) so the NEXT user in this tab
