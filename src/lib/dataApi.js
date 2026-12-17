@@ -107,6 +107,12 @@ export const data = {
   removeFromList: (id, personIds) => json(`/v1/lists/${enc(id)}/people`, body('DELETE', { personIds })),
   listLeads: (id, params) => json(`/v1/lists/${enc(id)}/people` + q(params)),
   listCsv: (id, name) => download(`/v1/lists/${enc(id)}/people.csv`, `${name || 'list'}.csv`),
+
+  // Company lists (kind: 'company') — the account/company-search and company-page
+  // captures save here. Same cursor paging as people, with a `companies` array.
+  listCompanies: (id, params) => json(`/v1/lists/${enc(id)}/companies` + q(params)),
+  companiesCsv: (id, name) => download(`/v1/lists/${enc(id)}/companies.csv`, `${name || 'companies'}.csv`),
+  removeCompaniesFromList: (id, companyIds) => json(`/v1/lists/${enc(id)}/companies`, body('DELETE', { companyIds })),
 }
 
 export const ACTIVE_STATUSES = new Set(['queued', 'running', 'paused'])

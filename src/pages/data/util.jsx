@@ -3,6 +3,27 @@ import Modal from '../../components/Modal.jsx'
 
 export const fmtNum = (n) => (n == null ? '—' : Number(n).toLocaleString())
 
+// A list's source key (the capture surface it was created from, data server
+// migration 009) → a friendly label + a badge tone. An unknown key is prettified
+// so a capture surface added on the server needs no change here.
+export const LIST_SOURCES = {
+  'salesnav-people-search': { label: 'Sales Nav · People', tone: 'sn' },
+  'salesnav-company-search': { label: 'Sales Nav · Companies', tone: 'sn' },
+  'linkedin-people-search': { label: 'LinkedIn · People', tone: 'li' },
+  'linkedin-company-search': { label: 'LinkedIn · Companies', tone: 'li' },
+  'linkedin-company-page': { label: 'LinkedIn · Company page', tone: 'li' },
+  'linkedin-services-search': { label: 'LinkedIn · Services', tone: 'li' },
+  'linkedin-profile': { label: 'LinkedIn · Profile', tone: 'li' },
+  'linkedin-post-engagers': { label: 'LinkedIn · Post engagers', tone: 'li' },
+  manual: { label: 'Manual', tone: 'muted' },
+}
+export function sourceLabel(src) {
+  if (!src) return { label: 'Unknown', tone: 'muted' }
+  if (LIST_SOURCES[src]) return LIST_SOURCES[src]
+  const label = String(src).replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+  return { label, tone: 'muted' }
+}
+
 export function timeAgo(iso) {
   if (!iso) return '—'
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
