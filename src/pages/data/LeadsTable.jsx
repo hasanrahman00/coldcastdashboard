@@ -77,7 +77,9 @@ export function useLeads(fetchPage, key) {
     try {
       const page = await fetchPage({ limit: 100, cursor: cursor || undefined })
       if (g !== gen.current) return
-      setLeads((prev) => (cursor ? [...prev, ...page.leads] : page.leads))
+      // People lists return { leads }, company lists return { companies } — same paging.
+      const rows = page.leads || page.companies || []
+      setLeads((prev) => (cursor ? [...prev, ...rows] : rows))
       setNext(page.next || null)
     } catch (e) {
       if (g === gen.current) setError(e.message || 'Could not load the leads.')
